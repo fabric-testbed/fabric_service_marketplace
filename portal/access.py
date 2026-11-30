@@ -45,7 +45,9 @@ def author_page(f):
         if not user:
             return redirect(url_for('auth.login_page', next=request.path))
         if not user.get('can_register'):
-            return render_template('not_author.html'), 403
+            project_url = (f"{current_app.config['FABRIC_PORTAL_URL']}/projects/"
+                           f"{current_app.config['PORTAL_PROJECT_ID']}")
+            return render_template('not_author.html', project_url=project_url), 403
         # A session from before project ownership was recorded: read the user's
         # projects again (no new login needed while the FABRIC cookie is valid)
         # Tried once only: the old entries are first marked "not an owner", so if
