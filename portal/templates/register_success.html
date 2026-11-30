@@ -80,7 +80,7 @@ document.getElementById('copy-btn')?.addEventListener('click', () => {
     navigator.clipboard.writeText(code).then(() => {
         const btn = document.getElementById('copy-btn');
         btn.textContent = 'Copied!';
-        setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
+        setTimeout(() => { btn.textContent = 'Copy Code'; }, 2000);
     });
 });
 </script>

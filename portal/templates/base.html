@@ -41,10 +41,22 @@
                         {% if current_user.role == 'admin' %}
                         {{ nav_link('/admin', 'Admin') }}
                         {% endif %}
-                        <span class="nav-link text-muted">{{ current_user.name }}</span>
-                        <a class="nav-link" href="#" id="logout-link">Logout</a>
+                        <div class="nav-item dropdown">
+                            <a class="nav-link dropdown-toggle" href="#" id="user-menu" role="button"
+                               data-bs-toggle="dropdown" aria-expanded="false">{{ current_user.name }}</a>
+                            <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="user-menu">
+                                <li><h6 class="dropdown-header">Your service projects</h6></li>
+                                {% for p in current_user.service_projects or [] %}
+                                <li><span class="dropdown-item-text small">{{ p.name }}</span></li>
+                                {% else %}
+                                <li><span class="dropdown-item-text small text-muted">None yet</span></li>
+                                {% endfor %}
+                                <li><hr class="dropdown-divider"></li>
+                                <li><a class="dropdown-item" href="#" id="logout-link">Log out</a></li>
+                            </ul>
+                        </div>
                     {% else %}
-                        {{ nav_link('/login', 'Login') }}
+                        {{ nav_link('/login', 'Log in') }}
                     {% endif %}
                 </div>
             </div>

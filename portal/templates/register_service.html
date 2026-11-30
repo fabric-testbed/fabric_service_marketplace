@@ -59,9 +59,16 @@
                             hyphens; it cannot be changed later.</div>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">Description</label>
+                        <label class="form-label" for="svc-desc">Description</label>
                         <input type="text" id="svc-desc" class="form-control"
                                placeholder="Brief description of your service">
+                        <div class="form-text">One line, shown on the service's card.</div>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="svc-details">About this service <span class="text-muted small">(optional)</span></label>
+                        <textarea id="svc-details" class="form-control" rows="4" maxlength="4000"
+                                  placeholder="What the service does, how to use it, limits, who to contact"></textarea>
+                        <div class="form-text">Shown on the service's page, as plain text with your line breaks.</div>
                     </div>
                     <div class="col-md-10" id="projects-section">
                         <label class="form-label" for="svc-project">Service Project</label>

@@ -126,7 +126,7 @@ netplan (see SETUP.md).
 ### 4.3 Widget Builder (`/register_service`)
 Author required. Four areas:
 1. **What kind of service is it?**: App on my FABRIC nodes, or Website link (with a URL field). A website link is always saved with `status = 'pending'` (an admin's own too) and listed only after an admin approves it on the Admin page (`POST /admin/services/<name>/review`, decision `approve` or `reject`); changing its web address makes it pending again. See §6.1.
-2. **Service Details**: service name (free text, `services.title`, up to 80 characters), the address of its page (`services.name`: lowercase letters, numbers and hyphens; filled in from the name as the author types, editable, fixed after registration), description, icon color, and the service project (one, chosen by name from the service projects the author owns, leads or created; the portal refuses any other, for both kinds of service and for admins too. A service registered earlier with several projects keeps them until its project is changed). For node services also slice nodes (multi; FABnetv6 or FABNetv4 address).
+2. **Service Details**: service name (free text, `services.title`, up to 80 characters), the address of its page (`services.name`: lowercase letters, numbers and hyphens; filled in from the name as the author types, editable, fixed after registration), description (one line, shown on the card), an optional longer **About this service** text (`services.details`, plain text up to 4000 characters, shown on the service's page), icon color, and the service project (one, chosen by name from the service projects the author owns, leads or created; the portal refuses any other, for both kinds of service and for admins too. A service registered earlier with several projects keeps them until its project is changed). For node services also slice nodes (multi; FABnetv6 or FABNetv4 address).
 3. **Widget** (node services): one Input Form widget, GET or POST, with configurable input and output fields. Its endpoint (the path on the node) defaults to `/api/service_config`, the generated app's path, and can be changed to an existing API's own path.
 4. **Flask App Preview** (node services): live-updating preview of the generated Flask code, with Copy button.
 
@@ -150,7 +150,7 @@ Grid of service cards with icon, name, description, owner, status, and a "Websit
 - **Node service, not logged in**: a Log in button (returns to the service page after login).
 
 ### 4.8 My Services Page (`/my_services`)
-Auth required. Lists the logged-in user's services with node-name badges, status (Active / Inactive for node services; Waiting for approval / Rejected for website links), and Delete buttons. Clicking a service name opens it in edit mode.
+Auth required. Lists the logged-in user's services with node-name badges, status (Active / Inactive for node services; Waiting for approval / Rejected for website links), and View, Edit and Delete buttons. Delete asks first, in a dialog on the page.
 
 ### 4.9 Admin Dashboard (`/admin`)
 Admin role only. View all users, all services, and audit logs (auth + usage).
@@ -178,6 +178,7 @@ CREATE TABLE services (
     name                    TEXT UNIQUE NOT NULL,   -- short name: the address of the service's page
     title                   TEXT,           -- the name people see (falls back to name)
     description             TEXT,
+    details                 TEXT,              -- optional longer text for the service's page
     owner_id                INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     auth_mode               TEXT NOT NULL DEFAULT 'fabric_token',  -- 'fabric_token' | 'link'
     link_url                TEXT,           -- website links only
