@@ -47,9 +47,11 @@
                     {% endif %}
                 </td>
                 <td>{{ svc.created_at.strftime('%Y-%m-%d') if svc.created_at else '' }}</td>
-                <td>
+                <td class="text-nowrap">
+                    <a class="btn btn-sm btn-outline-primary" href="/available_services/{{ svc.name }}">View</a>
+                    <a class="btn btn-sm btn-outline-primary" href="/edit_service/{{ svc.name }}">Edit</a>
                     <button class="btn btn-sm btn-outline-danger delete-svc-btn"
-                            data-name="{{ svc.name }}">
+                            data-name="{{ svc.name }}" data-title="{{ svc.display_name }}">
                         Delete
                     </button>
                 </td>
@@ -64,23 +66,58 @@
     <a href="/register_service" class="btn btn-primary mt-2">Register a Service</a>
 </div>
 {% endif %}
+
+<div class="modal fade" id="delete-modal" tabindex="-1" aria-labelledby="delete-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="delete-modal-title">Delete this service?</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-0"><strong id="delete-modal-name"></strong> will be removed from the portal.
+                    This cannot be undone. Anything running on your own nodes or website is not touched.</p>
+                <div class="alert alert-danger mt-3 mb-0 d-none" id="delete-modal-error"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-danger" id="delete-modal-confirm">Delete</button>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-document.querySelectorAll('.delete-svc-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-        const name = btn.dataset.name;
-        if (!confirm(`Delete service "${name}"? This cannot be undone.`)) return;
+(function () {
+    const modalEl = document.getElementById('delete-modal');
+    const modal = new bootstrap.Modal(modalEl);
+    const errorBox = document.getElementById('delete-modal-error');
+    const confirmBtn = document.getElementById('delete-modal-confirm');
+    let name = null;
 
-        const resp = await fetch(`/api/services/${name}`, {method: 'DELETE'});
-        if (resp.ok) {
-            window.location.reload();
-        } else {
-            const data = await resp.json();
-            alert(data.error || 'Failed to delete service.');
-        }
+    document.querySelectorAll('.delete-svc-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            name = btn.dataset.name;
+            document.getElementById('delete-modal-name').textContent = btn.dataset.title;
+            errorBox.classList.add('d-none');
+            modal.show();
+        });
     });
-});
+
+    confirmBtn.addEventListener('click', async () => {
+        confirmBtn.disabled = true;
+        let message = 'Could not delete the service. Please try again.';
+        try {
+            const resp = await fetch(`/api/services/${encodeURIComponent(name)}`, {method: 'DELETE'});
+            if (resp.ok) { window.location.reload(); return; }
+            message = (await resp.json()).error || message;
+        } catch (err) { /* keep the default message */ }
+        errorBox.textContent = message;
+        errorBox.classList.remove('d-none');
+        confirmBtn.disabled = false;
+    });
+})();
 </script>
 {% endblock %}

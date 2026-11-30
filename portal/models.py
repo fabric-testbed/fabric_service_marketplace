@@ -33,7 +33,8 @@ class Service(db.Model):
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     name = db.Column(db.String, unique=True, nullable=False)   # short name, used in the address
     title = db.Column(db.String, nullable=True)                 # the name people see
-    description = db.Column(db.String)
+    description = db.Column(db.String)                           # one line, shown on the service's card
+    details = db.Column(db.Text, nullable=True)                 # longer text, shown on the service's page
     owner_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'),
                          nullable=False)
     access_project_id = db.Column(db.String, nullable=True)   # legacy single project

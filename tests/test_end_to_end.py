@@ -1284,7 +1284,8 @@ def test_a_service_has_one_project_which_must_be_the_authors_own(portal, service
         'nodes': [{'name': 'n', 'ipv6': '::1', 'port': 8080}],
         'widgets': [{'id': 'w1', 'type': 'button', 'label': 'x', 'endpoint': '/api/x', 'method': 'GET'}]})
     assert resp.status_code == 400 and 'own' in resp.json['error']
-    assert 'Service - Echo' not in member.get('/register_service').get_data(as_text=True)
+    # (the user menu lists every service project they are in; the form only the ones they own)
+    assert 'window.MY_SERVICE_PROJECTS = [];' in member.get('/register_service').get_data(as_text=True)
 
 
 def test_editing_an_older_service_keeps_its_other_projects(portal, service):
@@ -1328,7 +1329,8 @@ def test_old_session_reads_projects_again_once_only(portal, service):
     # The refresh did not happen (say FABRIC was unreachable): no second redirect
     second = client.get('/register_service')
     assert second.status_code == 200
-    assert 'Service - Echo' not in second.get_data(as_text=True)
+    # Not known to be owned, so the form does not offer it (the user menu still lists it)
+    assert 'window.MY_SERVICE_PROJECTS = [];' in second.get_data(as_text=True)
 
 
 def test_service_has_a_friendly_name_and_an_address(portal, service):
@@ -1498,3 +1500,44 @@ def test_services_list_search_and_usable_first(portal, service):
     assert ('id="only-usable"' in page) == ('no' in flags)
     # Visitors are not offered the filter: they can use nothing until they log in
     assert 'id="only-usable"' not in portal.test_client().get('/available_services').get_data(as_text=True)
+
+
+# ── The longer "About" text, the user menu, My Services actions ──
+
+def test_about_text_is_saved_and_shown(portal, service):
+    """An optional longer text: shown on the service's page, searchable in the list, limited in length."""
+    client = portal.test_client()
+    login(client, 'TestAuthor')
+    body = {
+        'service_name': 'echo-svc', 'title': 'Echo', 'description': 'test',
+        'access_project_ids': [CONSUMER_PROJECT],
+        'nodes': [{'name': 'n1', 'ipv6': '::1', 'port': 5001}],
+        'widgets': [{'id': 'w1', 'type': 'form', 'label': 'Echo GET', 'endpoint': '/api/echo',
+                     'method': 'GET', 'input_fields': [{'name': 'host', 'label': 'Host'}]}],
+    }
+    resp = client.post('/api/update_service', json=dict(body, details='x' * 4001))
+    assert resp.status_code == 400 and '4000' in resp.json['error']
+
+    resp = client.post('/api/update_service', json=dict(body, details='First line\nAsk <b>Zed</b> for help'))
+    assert resp.status_code == 200, resp.json
+    page = client.get('/available_services/echo-svc').get_data(as_text=True)
+    assert 'class="service-details' in page and 'First line\nAsk &lt;b&gt;Zed&lt;/b&gt; for help' in page
+    assert 'ask &lt;b&gt;zed&lt;/b&gt; for help' in client.get('/available_services').get_data(as_text=True)
+    assert 'Zed' in client.get('/edit_service/echo-svc').get_data(as_text=True)   # the form is filled in again
+
+    # Left out when saving again: the text is cleared, and the page shows none
+    assert client.post('/api/update_service', json=body).status_code == 200
+    assert 'class="service-details' not in client.get('/available_services/echo-svc').get_data(as_text=True)
+
+
+def test_user_menu_and_my_services_actions(portal, service):
+    client = portal.test_client()
+    assert b'>Log in</a>' in client.get('/').data
+    login(client, 'TestAuthor')
+    page = client.get('/my_services').get_data(as_text=True)
+    assert 'id="user-menu"' in page and 'Your service projects' in page and '>Log out</a>' in page
+    assert 'href="/available_services/echo-svc">View</a>' in page
+    assert 'href="/edit_service/echo-svc">Edit</a>' in page
+    assert 'id="delete-modal"' in page and 'confirm(' not in page and 'alert(' not in page
+    # The service page no longer repeats who is logged in
+    assert 'Logged in as' not in client.get('/available_services/echo-svc').get_data(as_text=True)

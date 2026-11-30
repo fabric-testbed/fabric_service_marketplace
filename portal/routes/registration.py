@@ -20,6 +20,7 @@ RESERVED_NAMES = {
 
 SERVICE_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9\-]{1,48}[a-z0-9]$')
 MAX_TITLE_LENGTH = 80
+MAX_DETAILS_LENGTH = 4000   # the longer "About this service" text
 # Widget endpoints are paths on the service node, e.g. /api/service_config or /v1/measure
 ENDPOINT_RE = re.compile(r'^/[A-Za-z0-9_\-./]+$')
 
@@ -123,6 +124,9 @@ def _apply_service_input(service, data):
     title = data.get('title') or ''
     if not isinstance(title, str) or len(title.strip()) > MAX_TITLE_LENGTH:
         return f"The service name can be at most {MAX_TITLE_LENGTH} characters."
+    details = data.get('details') or ''
+    if not isinstance(details, str) or len(details) > MAX_DETAILS_LENGTH:
+        return f"The text about the service can be at most {MAX_DETAILS_LENGTH} characters."
     title = title.strip()
     if auth_mode == 'link':
         # Website link: no nodes and no widget; the website has its own login.
@@ -175,6 +179,7 @@ def _apply_service_input(service, data):
     service.title = title or None
     service.allow_owner_email = data.get('allow_owner_email') is True
     service.description = data.get('description', '')
+    service.details = details.strip() or None
     service.icon_color = data.get('icon_color', '#3B82F6')
     return None
 
@@ -272,6 +277,7 @@ def edit_service_page(service_name):
         'title': service.display_name,
         'allow_owner_email': bool(service.allow_owner_email),
         'description': service.description or '',
+        'details': service.details or '',
         'icon_color': service.icon_color or '#3B82F6',
         'auth_mode': service.auth_mode,
         'link_url': service.link_url or '',

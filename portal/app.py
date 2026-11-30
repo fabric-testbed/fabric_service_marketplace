@@ -19,6 +19,7 @@ def _upgrade_database():
         'auth_mode': "VARCHAR NOT NULL DEFAULT 'fabric_token'",
         'link_url': 'VARCHAR',
         'title': 'VARCHAR',
+        'details': 'TEXT',
         'access_project_name': 'VARCHAR',
         'allow_owner_email': 'BOOLEAN NOT NULL DEFAULT 0',
     }
