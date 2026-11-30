@@ -531,6 +531,11 @@ portal$ docker compose ps
 In `portal.env`, the gateway's certificate is given by its path inside the
 container: `GATEWAY_TLS_VERIFY=/usr/src/app/instance/gateway.crt`.
 
+To keep the data folder outside the checkout (for example on a data volume),
+create `portal/.env` with its full path, e.g.
+`PORTAL_DATA_DIR=/opt/data/production/services/marketplace/instance`. Docker
+Compose reads that file itself; the path inside the container stays the same.
+
 The portal starts even while `vouch/config` is not filled in; only **Sign in
 with FABRIC** needs it. Don't also start `vouch/docker-compose.yml`: that one
 is for the `deploy.sh` setup.
