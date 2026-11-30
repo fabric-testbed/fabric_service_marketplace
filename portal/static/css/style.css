@@ -1,267 +1,758 @@
 /* ── FABRIC Service Marketplace ──
-   The colour theme of the main FABRIC portal (portal.fabric-testbed.net;
-   its styles/custom.scss and App.scss):
+   The look of the new FABRIC portal (beta-4.fabric-testbed.net):
 
-     primary / info  teal   #2196C9      dark     navy  #1B3A5C
-     primary-light   sky    #5BC4E5      success        #008e7a
-     secondary       gray   #5A6370      danger         #b00020
-     warning         yellow #F5C518      text           #2D3540
-     white page, #f8f9fa header and footer, Inter font, rounded cards
+     a navy top bar (#1B3A5C) with the light FABRIC logo and white links
+     a grey page (#F5F7FA) with flat white panels: 1px borders, square corners,
+       no shadows
+     small Inter text, navy headings, uppercase panel headers
+     tinted status pills in place of solid badges
+     a one-line footer
+     a light and a dark theme, switched with the button in the top bar
 
-   The FABRIC portal compiles Bootstrap with these colours, and Bootstrap then
-   picks the label colour that is readable on each: dark on teal, green, yellow
-   and sky; white on navy, red and gray. This file is plain CSS on top of the
-   stock Bootstrap build, so those label colours are set here by hand.
-   Text links use FABRIC blue (#1A73B5): teal text on white is too faint (3.4:1).
+   The --fp-* colours below are the FABRIC portal's own tokens, light and dark.
+   This file is plain CSS on top of the stock Bootstrap 5.3 build, so Bootstrap's
+   variables are pointed at those tokens here.
+
+   Filled buttons use FABRIC blue (#1A73B5), the portal's accent, with a white
+   label (5:1). The portal's teal (#2196C9) is too light for a white label (3.3:1).
 */
 
-:root {
-    --fabric-navy: #1B3A5C;
-    --fabric-blue: #1A73B5;
-    --fabric-teal: #2196C9;
-    --fabric-teal-hover: #42A6D1;
-    --fabric-sky: #5BC4E5;
-    --fabric-yellow: #F5C518;
-    --fabric-green: #008e7a;
-    --fabric-green-hover: #269F8E;
-    --fabric-red: #b00020;
-    --fabric-gray: #5A6370;
-    --fabric-text: #2D3540;
-    --fabric-light: #EAF4FB;
-    --fabric-gray-100: #F0F2F5;
-    --fabric-border: #E2E6EA;
-    --fabric-on-light: #000;   /* label colour on teal, green, yellow, sky */
+:root,
+[data-bs-theme=light] {
+    --fp-navy: #1B3A5C;
+    --fp-sky: #5BC4E5;
+    --fp-gold: #F5C518;
+    --fp-teal: #2196C9;
 
-    /* Bootstrap's own colours, so badges, alerts and utilities match */
-    --bs-primary: #2196C9;
-    --bs-primary-rgb: 33, 150, 201;
-    --bs-secondary: #5A6370;
-    --bs-secondary-rgb: 90, 99, 112;
-    --bs-success: #008e7a;
-    --bs-success-rgb: 0, 142, 122;
-    --bs-danger: #b00020;
-    --bs-danger-rgb: 176, 0, 32;
-    --bs-warning: #F5C518;
-    --bs-warning-rgb: 245, 197, 24;
-    --bs-info: #2196C9;
-    --bs-info-rgb: 33, 150, 201;
-    --bs-dark: #1B3A5C;
-    --bs-dark-rgb: 27, 58, 92;
-    --bs-body-color: #2D3540;
-    --bs-body-color-rgb: 45, 53, 64;
-    --bs-body-bg: #fff;
-    --bs-link-color: #1A73B5;
-    --bs-link-color-rgb: 26, 115, 181;
-    --bs-link-hover-color: #1B3A5C;
-    --bs-link-hover-color-rgb: 27, 58, 92;
-    --bs-body-font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --fp-ink: #1B3A5C;
+    --fp-ink-body: #2D3540;
+    --fp-muted: #5A6370;
+    --fp-faint: #9BA3AE;
+    --fp-blue: #1A73B5;
+    --fp-page-bg: #F5F7FA;
+    --fp-surface: #fff;
+    --fp-surface-alt: #F7F9FB;
+    --fp-surface-tint: #F7FAFD;
+    --fp-border: #E2E6EA;
+    --fp-border-soft: #F0F2F5;
+    --fp-border-strong: #D5DCE4;
+    --fp-status-success-fg: #1E7A45;
+    --fp-status-success-bg: #E7F4EC;
+    --fp-status-info-fg: #155C8A;
+    --fp-status-info-bg: #EAF4FB;
+    --fp-status-warning-fg: #8A6D00;
+    --fp-status-warning-bg: #FDF6DC;
+    --fp-status-error-fg: #A0322C;
+    --fp-status-error-bg: #FBEDEC;
+    --fp-status-neutral-fg: #3F4A57;
+    --fp-status-neutral-bg: #F0F2F5;
+    --fp-blue-tint-fill: #EAF4FB;
+    --fp-blue-tint-border: #CFE4F5;
+    --fp-gold-tint-fill: #FDF6DC;
+    --fp-gold-tint-border: #F0D67A;
+    --fp-danger-tint-fill: #FBEDEC;
+    --fp-danger-tint-border: #E8B4B1;
+    --fp-shadow-color: rgba(27, 58, 92, 0.18);
+
+    /* Filled buttons: the same in both themes, each readable under a white label */
+    --fp-fill-primary: #1A73B5;
+    --fp-fill-primary-hover: #155C8A;
+    --fp-fill-success: #1E7A45;
+    --fp-fill-success-hover: #17613A;
+    --fp-fill-danger: #A0322C;
+    --fp-fill-danger-hover: #822823;
 }
 
-html, body {
+[data-bs-theme=dark] {
+    --fp-ink: #E6EDF5;
+    --fp-ink-body: #C9D3DE;
+    --fp-muted: #97A4B2;
+    --fp-faint: #6F7D8C;
+    --fp-blue: #5BB8E6;
+    --fp-page-bg: #0F1722;
+    --fp-surface: #16202C;
+    --fp-surface-alt: #1B2633;
+    --fp-surface-tint: #1A2735;
+    --fp-border: #2A3746;
+    --fp-border-soft: #222E3B;
+    --fp-border-strong: #36475A;
+    --fp-status-success-fg: #6CD39A;
+    --fp-status-success-bg: #133022;
+    --fp-status-info-fg: #7CC4EE;
+    --fp-status-info-bg: #12283A;
+    --fp-status-warning-fg: #E9C44A;
+    --fp-status-warning-bg: #2E2710;
+    --fp-status-error-fg: #F2958F;
+    --fp-status-error-bg: #3A1A19;
+    --fp-status-neutral-fg: #B8C2CD;
+    --fp-status-neutral-bg: #222E3B;
+    --fp-blue-tint-fill: #12283A;
+    --fp-blue-tint-border: #24496A;
+    --fp-gold-tint-fill: #2E2710;
+    --fp-gold-tint-border: #6B5A1A;
+    --fp-danger-tint-fill: #3A1A19;
+    --fp-danger-tint-border: #6E2E2B;
+    --fp-shadow-color: rgba(0, 0, 0, 0.45);
+}
+
+/* Bootstrap's variables, pointed at the tokens above (both themes) */
+:root,
+[data-bs-theme=light],
+[data-bs-theme=dark] {
+    --bs-body-font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --bs-body-color: var(--fp-ink-body);
+    --bs-body-bg: var(--fp-page-bg);
+    --bs-heading-color: var(--fp-ink);
+    --bs-secondary-color: var(--fp-muted);
+    --bs-secondary-bg: var(--fp-surface-alt);
+    --bs-tertiary-bg: var(--fp-surface-alt);
+    --bs-border-color: var(--fp-border);
+    --bs-link-color: var(--fp-blue);
+    --bs-link-hover-color: var(--fp-ink);
+    --bs-code-color: var(--fp-ink-body);
+
+    /* Square corners everywhere, as on the FABRIC portal */
+    --bs-border-radius: 0;
+    --bs-border-radius-sm: 0;
+    --bs-border-radius-lg: 0;
+    --bs-border-radius-xl: 0;
+    --bs-border-radius-xxl: 0;
+}
+:root,
+[data-bs-theme=light] {
+    --bs-body-color-rgb: 45, 53, 64;
+    --bs-body-bg-rgb: 245, 247, 250;
+    --bs-link-color-rgb: 26, 115, 181;
+    --bs-link-hover-color-rgb: 27, 58, 92;
+}
+[data-bs-theme=dark] {
+    --bs-body-color-rgb: 201, 211, 222;
+    --bs-body-bg-rgb: 15, 23, 34;
+    --bs-link-color-rgb: 91, 184, 230;
+    --bs-link-hover-color-rgb: 230, 237, 245;
+}
+
+html {
+    font-size: 14px;   /* the FABRIC portal's small text; Bootstrap sizes follow */
     height: 100%;
 }
 body {
     display: flex;
     flex-direction: column;
     min-height: 100vh;
-    background-color: #fff;
-    color: var(--fabric-text);
+    background-color: var(--fp-page-bg);
+    color: var(--fp-ink-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
 }
 .main-content {
     flex: 1 0 auto;
 }
 
-/* ── Navbar: the FABRIC logo on a light bar, as on the FABRIC portal ── */
+/* ── Top bar ── */
 .fabric-navbar {
-    background-color: #f8f9fa;
-    border-bottom: 1px solid var(--fabric-border);
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04);
+    background-color: var(--fp-navy);
+    min-height: 52px;
+    padding-top: 0;
+    padding-bottom: 0;
+    z-index: 200;
 }
-
+.fabric-navbar > .container-fluid {
+    padding-left: 14px;
+    padding-right: 14px;
+}
 .fabric-brand {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 8px;
+    margin-right: 8px;
+    padding: 0;
     text-decoration: none;
 }
+/* The name of this site, as the "PORTAL" chip on the FABRIC portal */
 .fabric-subtitle {
-    color: var(--fabric-gray);
-    font-size: 0.8rem;
-    font-weight: 500;
-    text-transform: uppercase;
+    color: var(--fp-sky);
+    border: 1px solid rgba(91, 196, 229, 0.45);
+    padding: 1px 6px;
+    font-size: 10px;
+    font-weight: 600;
     letter-spacing: 0.08em;
-    padding-left: 0.75rem;
-    border-left: 1px solid #c5cfda;
+    text-transform: uppercase;
+    white-space: nowrap;
     line-height: 1.5;
 }
 
-.navbar-light .navbar-nav .nav-link {
-    color: var(--fabric-gray);
-    font-weight: 500;
+.fabric-navbar .navbar-nav {
+    align-items: center;
+    gap: 4px;
 }
-/* As on the FABRIC portal: a yellow line under the link being pointed at */
-.navbar-light .navbar-nav .nav-link {
-    border-bottom: 3px solid transparent;
+.fabric-navbar .nav-link {
+    color: #fff;
+    font-size: 12px;
+    padding: 6px 8px;
+    white-space: nowrap;
 }
-.navbar-light .navbar-nav .nav-link:hover {
-    color: var(--fabric-gray);
-    border-bottom-color: var(--fabric-yellow);
+.fabric-navbar .nav-link:hover,
+.fabric-navbar .nav-link:focus,
+.fabric-navbar .nav-link.show {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.08);
 }
 /* The page being shown */
-.navbar-light .navbar-nav .nav-link.active {
-    color: var(--fabric-navy);
+.fabric-navbar .nav-link.active {
+    color: #fff;
     font-weight: 600;
-    border-bottom-color: var(--fabric-yellow);
+    box-shadow: inset 0 -2px 0 var(--fp-gold);
 }
-/* In the opened menu on a small screen the links are a list: no underlines */
+/* "Log in": an outlined button */
+.fabric-navbar .nav-link.topbar-login {
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    padding: 4px 12px;
+    color: rgba(255, 255, 255, 0.9);
+    box-shadow: none;
+    font-weight: 400;
+}
+/* The light / dark switch */
+.topbar-theme-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    background: none;
+    border: none;
+    color: rgba(255, 255, 255, 0.85);
+    cursor: pointer;
+    transition: background 0.12s;
+}
+.topbar-theme-toggle:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.1);
+}
+.topbar-theme-toggle:focus-visible {
+    outline: 2px solid var(--fp-sky);
+    outline-offset: 2px;
+}
+/* It shows the theme in use: a sun in light, a moon in dark */
+.topbar-theme-toggle .icon-moon,
+[data-bs-theme=dark] .topbar-theme-toggle .icon-sun {
+    display: none;
+}
+[data-bs-theme=dark] .topbar-theme-toggle .icon-moon {
+    display: inline;
+}
+
+.fabric-navbar .navbar-toggler {
+    border: none;
+    padding: 4px;
+    color: rgba(255, 255, 255, 0.9);
+}
+.fabric-navbar .navbar-toggler:focus {
+    box-shadow: none;
+    outline: 2px solid var(--fp-sky);
+}
+/* The opened menu on a small screen: a list under the bar */
 @media (max-width: 991.98px) {
-    .navbar-light .navbar-nav .nav-link,
-    .navbar-light .navbar-nav .nav-link:hover,
-    .navbar-light .navbar-nav .nav-link.active {
-        border-bottom-color: transparent;
+    .fabric-navbar .navbar-collapse {
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+        margin: 0 -14px;
+        padding: 8px 0;
+    }
+    .fabric-navbar .navbar-nav {
+        align-items: stretch;
+        gap: 0;
+    }
+    .fabric-navbar .nav-link {
+        font-size: 13px;
+        padding: 10px 18px;
+    }
+    .fabric-navbar .nav-link.active {
+        box-shadow: inset 3px 0 0 var(--fp-gold);
+    }
+    .fabric-navbar .nav-link.topbar-login {
+        border: none;
+        padding: 10px 18px;
+    }
+    .topbar-theme-toggle {
+        margin: 4px 12px;
+    }
+    .fabric-navbar .dropdown-menu {
+        margin: 0 14px 6px;
     }
 }
 
-/* ── Footer ── */
+/* ── Menus ── */
+.dropdown-menu {
+    --bs-dropdown-bg: var(--fp-surface);
+    --bs-dropdown-color: var(--fp-ink-body);
+    --bs-dropdown-link-color: var(--fp-ink-body);
+    --bs-dropdown-link-hover-color: var(--fp-ink-body);
+    --bs-dropdown-link-hover-bg: var(--fp-surface-tint);
+    --bs-dropdown-link-active-color: var(--fp-ink);
+    --bs-dropdown-link-active-bg: var(--fp-blue-tint-fill);
+    --bs-dropdown-header-color: var(--fp-muted);
+    --bs-dropdown-divider-bg: var(--fp-border-soft);
+    --bs-dropdown-border-color: var(--fp-border-strong);
+    --bs-dropdown-font-size: 12px;
+    box-shadow: 0 8px 26px var(--fp-shadow-color);
+}
+.dropdown-header {
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    font-size: 10.5px;
+    font-weight: 600;
+}
+/* The user menu in the top bar */
+.fabric-navbar .dropdown-item-text {
+    white-space: normal;
+    min-width: 14rem;
+}
+
+/* ── Footer: one line ── */
 .fabric-footer {
     flex-shrink: 0;
-    background-color: #f8f9fa;
-    border-top: 1px solid var(--fabric-border);
-    color: var(--fabric-gray);
-    padding: 1.5rem 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    min-height: 34px;
+    padding: 8px 18px;
+    font-size: 11px;
+    color: var(--fp-muted);
+    background: var(--fp-surface);
+    border-top: 1px solid var(--fp-border);
 }
-.fabric-footer a {
-    color: var(--fabric-gray);
+.fabric-footer-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.fabric-footer-left img {
+    flex-shrink: 0;
+}
+.fabric-footer-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    margin-left: auto;
+}
+.fabric-footer-right a {
+    color: var(--fp-muted);
     text-decoration: none;
-    line-height: 1.9;
 }
-.fabric-footer a:hover {
-    color: var(--fabric-blue);
+.fabric-footer-right a:hover {
+    color: var(--fp-ink-body);
     text-decoration: underline;
-}
-
-/* ── Buttons: FABRIC colours, with the label colour Bootstrap picks for each ── */
-.btn-primary {
-    background-color: var(--fabric-teal);
-    border-color: var(--fabric-teal);
-    color: var(--fabric-on-light);
-}
-.btn-primary:hover, .btn-primary:focus, .btn-primary:active, .btn-primary:disabled {
-    background-color: var(--fabric-teal-hover) !important;
-    border-color: var(--fabric-teal-hover) !important;
-    color: var(--fabric-on-light) !important;
-}
-.btn-outline-primary {
-    color: var(--fabric-blue);
-    border-color: var(--fabric-teal);
-}
-.btn-outline-primary:hover, .btn-outline-primary:focus, .btn-outline-primary:active {
-    background-color: var(--fabric-teal) !important;
-    border-color: var(--fabric-teal) !important;
-    color: var(--fabric-on-light) !important;
-}
-.btn-success {
-    background-color: var(--fabric-green);
-    border-color: var(--fabric-green);
-    color: var(--fabric-on-light);
-}
-.btn-success:hover, .btn-success:focus, .btn-success:active {
-    background-color: var(--fabric-green-hover) !important;
-    border-color: var(--fabric-green-hover) !important;
-    color: var(--fabric-on-light) !important;
-}
-.btn-dark {
-    background-color: var(--fabric-navy);
-    border-color: var(--fabric-navy);
-}
-.btn-dark:hover, .btn-dark:focus {
-    background-color: #142c46;
-    border-color: #142c46;
-}
-.btn-danger {
-    background-color: var(--fabric-red);
-    border-color: var(--fabric-red);
-}
-.btn-outline-danger {
-    color: var(--fabric-red);
-    border-color: var(--fabric-red);
-}
-.btn-outline-danger:hover {
-    background-color: var(--fabric-red);
-    border-color: var(--fabric-red);
-}
-
-/* ── Badges: same rule for the label colour ── */
-.badge.bg-primary, .badge.bg-info, .badge.bg-success, .badge.bg-warning {
-    color: var(--fabric-on-light) !important;
-}
-
-/* ── Forms ── */
-.form-control:focus, .form-select:focus {
-    border-color: var(--fabric-sky);
-    box-shadow: 0 0 0 0.2rem rgba(33, 150, 201, 0.2);
-}
-.form-check-input:checked {
-    background-color: var(--fabric-teal);
-    border-color: var(--fabric-teal);
-}
-
-/* ── Cards: rounded, with the FABRIC portal's soft navy shadow ── */
-.card {
-    border-radius: 1rem;
-    border: 1px solid var(--fabric-border);
-    box-shadow: 0 2px 12px rgba(27, 58, 92, 0.08), 0 1px 3px rgba(27, 58, 92, 0.06);
-    overflow: hidden;
-}
-.card-header {
-    background-color: var(--fabric-gray-100);
-    border-bottom: 1px solid var(--fabric-border);
-    color: var(--fabric-text);
-    padding: 1rem 1.25rem;
 }
 
 /* ── Headings ── */
 h1, h2, h3, h4, h5, h6 {
     font-family: "Inter", system-ui, sans-serif;
-    color: var(--fabric-text);
+    color: var(--fp-ink);
+    line-height: 1.2;
 }
-h1, h2, h3 {
-    font-weight: 400;
+h1 { font-size: 1.9rem; font-weight: 600; }
+h2 { font-size: 1.4rem; font-weight: 600; }
+h3 { font-size: 1.2rem; font-weight: 600; }
+h4 { font-size: 1.1rem; font-weight: 600; }
+h5 { font-size: 1rem; font-weight: 600; }
+h6 { font-size: 0.9rem; font-weight: 600; }
+
+/* ── Links ── */
+a {
+    color: var(--fp-blue);
+    text-decoration: none;
+}
+a:hover {
+    color: var(--fp-ink);
+    text-decoration: underline;
+}
+.btn:hover, .nav-link:hover, .dropdown-item:hover, .navbar-brand:hover {
+    text-decoration: none;
+}
+.btn:focus-visible, a:focus-visible, input:focus-visible,
+select:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--fp-teal);
+    outline-offset: 2px;
 }
 
-/* ── Landing page cards ── */
+/* ── Buttons ── */
+.btn {
+    --bs-btn-font-weight: 500;
+}
+.btn-primary {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: var(--fp-fill-primary);
+    --bs-btn-border-color: var(--fp-fill-primary);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--fp-fill-primary-hover);
+    --bs-btn-hover-border-color: var(--fp-fill-primary-hover);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--fp-fill-primary-hover);
+    --bs-btn-active-border-color: var(--fp-fill-primary-hover);
+    --bs-btn-disabled-color: #fff;
+    --bs-btn-disabled-bg: var(--fp-fill-primary);
+    --bs-btn-disabled-border-color: var(--fp-fill-primary);
+    --bs-btn-focus-shadow-rgb: 33, 150, 201;
+}
+.btn-outline-primary {
+    --bs-btn-color: var(--fp-blue);
+    --bs-btn-border-color: var(--fp-blue);
+    --bs-btn-bg: var(--fp-surface);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--fp-fill-primary);
+    --bs-btn-hover-border-color: var(--fp-fill-primary);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--fp-fill-primary);
+    --bs-btn-active-border-color: var(--fp-fill-primary);
+    --bs-btn-focus-shadow-rgb: 33, 150, 201;
+}
+.btn-outline-info {
+    --bs-btn-color: var(--fp-status-info-fg);
+    --bs-btn-border-color: var(--fp-blue-tint-border);
+    --bs-btn-hover-color: var(--fp-status-info-fg);
+    --bs-btn-hover-bg: var(--fp-status-info-bg);
+    --bs-btn-hover-border-color: var(--fp-status-info-fg);
+    --bs-btn-active-color: var(--fp-status-info-fg);
+    --bs-btn-active-bg: var(--fp-status-info-bg);
+    --bs-btn-active-border-color: var(--fp-status-info-fg);
+}
+.btn-outline-secondary {
+    --bs-btn-color: var(--fp-muted);
+    --bs-btn-border-color: var(--fp-border-strong);
+    --bs-btn-bg: var(--fp-surface);
+    --bs-btn-hover-color: var(--fp-ink-body);
+    --bs-btn-hover-bg: var(--fp-border-soft);
+    --bs-btn-hover-border-color: var(--fp-border-strong);
+    --bs-btn-active-color: var(--fp-ink-body);
+    --bs-btn-active-bg: var(--fp-border-soft);
+    --bs-btn-active-border-color: var(--fp-border-strong);
+}
+.btn-success {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: var(--fp-fill-success);
+    --bs-btn-border-color: var(--fp-fill-success);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--fp-fill-success-hover);
+    --bs-btn-hover-border-color: var(--fp-fill-success-hover);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--fp-fill-success-hover);
+    --bs-btn-active-border-color: var(--fp-fill-success-hover);
+}
+.btn-outline-success {
+    --bs-btn-color: var(--fp-status-success-fg);
+    --bs-btn-border-color: var(--fp-status-success-fg);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--fp-fill-success);
+    --bs-btn-hover-border-color: var(--fp-fill-success);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--fp-fill-success);
+    --bs-btn-active-border-color: var(--fp-fill-success);
+}
+.btn-danger {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: var(--fp-fill-danger);
+    --bs-btn-border-color: var(--fp-fill-danger);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--fp-fill-danger-hover);
+    --bs-btn-hover-border-color: var(--fp-fill-danger-hover);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--fp-fill-danger-hover);
+    --bs-btn-active-border-color: var(--fp-fill-danger-hover);
+}
+.btn-outline-danger {
+    --bs-btn-color: var(--fp-status-error-fg);
+    --bs-btn-border-color: var(--fp-danger-tint-border);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--fp-fill-danger);
+    --bs-btn-hover-border-color: var(--fp-fill-danger);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--fp-fill-danger);
+    --bs-btn-active-border-color: var(--fp-fill-danger);
+}
+.btn-outline-warning {
+    --bs-btn-color: var(--fp-status-warning-fg);
+    --bs-btn-border-color: var(--fp-gold-tint-border);
+    --bs-btn-hover-color: var(--fp-status-warning-fg);
+    --bs-btn-hover-bg: var(--fp-status-warning-bg);
+    --bs-btn-hover-border-color: var(--fp-status-warning-fg);
+    --bs-btn-active-color: var(--fp-status-warning-fg);
+    --bs-btn-active-bg: var(--fp-status-warning-bg);
+    --bs-btn-active-border-color: var(--fp-status-warning-fg);
+}
+.btn-dark {
+    --bs-btn-bg: var(--fp-navy);
+    --bs-btn-border-color: var(--fp-navy);
+    --bs-btn-hover-bg: #142C46;
+    --bs-btn-hover-border-color: #142C46;
+}
+/* Admin tables */
+.btn-xs {
+    padding: 0.15rem 0.4rem;
+    font-size: 0.75rem;
+}
+
+/* ── Status pills: a tinted fill and a matching label, in both themes ── */
+.badge {
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+.badge.bg-success {
+    background-color: var(--fp-status-success-bg) !important;
+    color: var(--fp-status-success-fg) !important;
+}
+.badge.bg-primary, .badge.bg-info {
+    background-color: var(--fp-status-info-bg) !important;
+    color: var(--fp-status-info-fg) !important;
+}
+.badge.bg-warning {
+    background-color: var(--fp-status-warning-bg) !important;
+    color: var(--fp-status-warning-fg) !important;
+}
+.badge.bg-danger {
+    background-color: var(--fp-status-error-bg) !important;
+    color: var(--fp-status-error-fg) !important;
+}
+.badge.bg-secondary, .badge.bg-light {
+    background-color: var(--fp-status-neutral-bg) !important;
+    color: var(--fp-status-neutral-fg) !important;
+}
+.badge.border {
+    border-color: var(--fp-border-strong) !important;
+}
+
+/* ── Text and fill utilities that must follow the theme ── */
+.text-muted { color: var(--fp-muted) !important; }
+.text-success { color: var(--fp-status-success-fg) !important; }
+.text-danger { color: var(--fp-status-error-fg) !important; }
+.bg-light { background-color: var(--fp-surface-alt) !important; }
+pre.bg-light {
+    border: 1px solid var(--fp-border);
+    color: var(--fp-ink-body);
+}
+code, pre {
+    font-family: "JetBrains Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.border-warning { border-color: var(--fp-gold-tint-border) !important; }
+
+/* ── Forms ── */
+.form-control, .form-select {
+    background-color: var(--fp-surface);
+    border-color: var(--fp-border-strong);
+    color: var(--fp-ink-body);
+}
+.form-control::placeholder {
+    color: var(--fp-faint);
+}
+.form-control:focus, .form-select:focus {
+    background-color: var(--fp-surface);
+    color: var(--fp-ink-body);
+    border-color: var(--fp-teal);
+    box-shadow: none;
+}
+.form-control:disabled, .form-control[readonly] {
+    background-color: var(--fp-surface-alt);
+}
+.form-check-input {
+    background-color: var(--fp-surface);
+    border-color: var(--fp-border-strong);
+}
+.form-check-input:checked {
+    background-color: var(--fp-fill-primary);
+    border-color: var(--fp-fill-primary);
+}
+.form-text {
+    color: var(--fp-muted);
+}
+.input-group-text {
+    background-color: var(--fp-surface-alt);
+    border-color: var(--fp-border-strong);
+    color: var(--fp-muted);
+}
+
+/* ── Panels: flat, square, with an uppercase header ── */
+.card {
+    --bs-card-bg: var(--fp-surface);
+    --bs-card-border-color: var(--fp-border);
+    --bs-card-cap-bg: var(--fp-surface);
+    border: 1px solid var(--fp-border);
+    border-radius: 0;
+    box-shadow: none !important;
+    overflow: hidden;
+}
+.card-header {
+    background-color: var(--fp-surface);
+    border-bottom: 1px solid var(--fp-border);
+    color: var(--fp-ink);
+    padding: 9px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+}
+.card-header h1, .card-header h2, .card-header h3,
+.card-header h4, .card-header h5, .card-header h6 {
+    font-size: inherit;
+    font-weight: inherit;
+    letter-spacing: inherit;
+}
+/* Buttons and fields in a header keep their own lettering */
+.card-header .btn, .card-header .form-control, .card-header .form-select, .card-header .badge {
+    text-transform: none;
+    letter-spacing: normal;
+}
+.card-footer {
+    background-color: var(--fp-surface-alt);
+    border-top: 1px solid var(--fp-border);
+}
+.modal-content {
+    --bs-modal-bg: var(--fp-surface);
+    --bs-modal-border-color: var(--fp-border-strong);
+    --bs-modal-header-border-color: var(--fp-border);
+    --bs-modal-footer-border-color: var(--fp-border);
+    box-shadow: 0 8px 26px var(--fp-shadow-color);
+}
+.list-group {
+    --bs-list-group-bg: var(--fp-surface);
+    --bs-list-group-border-color: var(--fp-border);
+    --bs-list-group-color: var(--fp-ink-body);
+}
+
+/* ── Tables: a soft header band, hairlines between rows, a blue tint on hover ── */
+.table {
+    --bs-table-bg: var(--fp-surface);
+    --bs-table-color: var(--fp-ink-body);
+    --bs-table-border-color: var(--fp-border);
+    --bs-table-hover-bg: var(--fp-blue-tint-fill);
+    --bs-table-hover-color: var(--fp-ink-body);
+    margin-bottom: 0;
+    font-size: 0.93rem;
+}
+.table > thead > tr > th {
+    background-color: var(--fp-border-soft);
+    color: var(--fp-ink);
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    border-bottom: 2px solid var(--fp-border);
+}
+.table > tbody > tr > td, .table > tbody > tr > th {
+    vertical-align: middle;
+}
+.table > tbody > tr:last-child > * {
+    border-bottom: none;
+}
+/* A table that stands by itself gets the panel's border; one in a panel has it already */
+.table-responsive {
+    background: var(--fp-surface);
+    border: 1px solid var(--fp-border);
+}
+.card .table-responsive {
+    border: none;
+}
+/* A failed row */
+.table-danger {
+    --bs-table-bg: var(--fp-danger-tint-fill);
+    --bs-table-color: var(--fp-ink-body);
+    --bs-table-border-color: var(--fp-danger-tint-border);
+    --bs-table-hover-bg: var(--fp-danger-tint-fill);
+    --bs-table-hover-color: var(--fp-ink-body);
+}
+
+/* ── Alerts: the portal's tints ── */
+.alert {
+    --bs-alert-border-radius: 0;
+}
+.alert a {
+    color: var(--fp-blue);
+}
+.alert-info, .alert-primary {
+    --bs-alert-bg: var(--fp-blue-tint-fill);
+    --bs-alert-border-color: var(--fp-blue-tint-border);
+    --bs-alert-color: var(--fp-ink-body);
+}
+.alert-success {
+    --bs-alert-bg: var(--fp-status-success-bg);
+    --bs-alert-border-color: var(--fp-status-success-bg);
+    --bs-alert-color: var(--fp-ink-body);
+}
+.alert-warning {
+    --bs-alert-bg: var(--fp-gold-tint-fill);
+    --bs-alert-border-color: var(--fp-gold-tint-border);
+    --bs-alert-color: var(--fp-ink-body);
+}
+.alert-danger {
+    --bs-alert-bg: var(--fp-danger-tint-fill);
+    --bs-alert-border-color: var(--fp-danger-tint-border);
+    --bs-alert-color: var(--fp-ink-body);
+}
+.alert-light, .alert-secondary {
+    --bs-alert-bg: var(--fp-surface);
+    --bs-alert-border-color: var(--fp-border);
+    --bs-alert-color: var(--fp-ink-body);
+}
+.alert .alert-heading {
+    color: var(--fp-ink);
+}
+
+/* ── Landing page ── */
+.landing-title {
+    font-size: 2rem;
+    font-weight: 600;
+}
+.landing-icon {
+    color: var(--fp-blue);
+}
 .landing-card {
-    transition: transform 0.2s, box-shadow 0.2s;
-    cursor: pointer;
-    border: 1px solid var(--fabric-border);
+    transition: border-color 0.12s, background-color 0.12s;
 }
 .landing-card:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 8px 32px rgba(27, 58, 92, 0.14), 0 2px 8px rgba(27, 58, 92, 0.08) !important;
+    border-color: var(--fp-blue-tint-border);
+    background-color: var(--fp-surface-tint);
 }
 
 /* ── Service gallery cards ── */
 .service-card {
-    transition: transform 0.15s, box-shadow 0.15s;
-    border: 1px solid var(--fabric-border);
+    transition: border-color 0.12s;
 }
 .service-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 32px rgba(27, 58, 92, 0.14), 0 2px 8px rgba(27, 58, 92, 0.08) !important;
+    border-color: var(--fp-blue);
+}
+/* A service the user cannot use yet: only its picture is greyed, so its name and
+   description stay easy to read; the "Request access" badge says what to do */
+.service-card-locked .card-img-top {
+    background-color: var(--fp-border-soft) !important;
+}
+.service-card-locked .service-icon {
+    filter: grayscale(1);
+    opacity: 0.55;
+}
+/* The longer "About this service" text: plain text, the author's line breaks kept */
+.service-details {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+/* A card shows at most three lines of the description */
+.service-card-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
 
 /* ── Widget builder canvas ── */
 #widget-canvas {
     min-height: 200px;
-    background: #fafbfd;
-    border-radius: 4px;
+    background: var(--fp-surface-alt);
 }
-
 .widget-config-card {
-    border-left: 4px solid var(--fabric-teal);
-    background: #fff;
+    border-left: 3px solid var(--fp-blue);
+    background: var(--fp-surface);
 }
-
 .widget-config-card .remove-widget-btn {
     opacity: 0.5;
 }
@@ -280,59 +771,13 @@ h1, h2, h3 {
     word-wrap: break-word;
 }
 
-/* ── Admin table tweaks ── */
-.btn-xs {
-    padding: 0.15rem 0.4rem;
-    font-size: 0.75rem;
-}
-
 /* ── Form field builder ── */
 .input-field-row, .output-field-row {
-    background: #f1f5f9;
-    border-radius: 4px;
+    background: var(--fp-surface-alt);
+    border: 1px solid var(--fp-border-soft);
     padding: 8px;
     margin-bottom: 4px;
 }
-
-/* ── Links ── */
-a {
-    color: var(--fabric-blue);
-}
-a:hover {
-    color: var(--fabric-navy);
-}
-
-/* ── Alerts: keep Bootstrap defaults but tweak info to match teal ── */
-.alert-info {
-    background-color: var(--fabric-light);
-    border-color: #B8DDF2;
-    color: var(--fabric-navy);
-}
-
-/* A service the user cannot use yet: only its picture is greyed, so its name and
-   description stay easy to read; the "Request access" badge says what to do */
-.service-card-locked .card-img-top {
-    background-color: var(--fabric-gray-100) !important;
-}
-.service-card-locked .service-icon {
-    filter: grayscale(1);
-    opacity: 0.55;
-}
-
-/* The longer "About this service" text: plain text, the author's line breaks kept */
-.service-details {
-    white-space: pre-line;
-    overflow-wrap: anywhere;
-}
-/* A card shows at most three lines of the description */
-.service-card-text {
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-/* The user menu in the navbar */
-.fabric-navbar .dropdown-item-text {
-    white-space: normal;
-    min-width: 14rem;
-}
+/* In a panel the first and last columns line up with the panel's header */
+.card .table > :not(caption) > * > :first-child { padding-left: 14px; }
+.card .table > :not(caption) > * > :last-child { padding-right: 14px; }
