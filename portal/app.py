@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime
 
 import click
@@ -89,6 +90,16 @@ def create_app():
     def _start_health_checks():
         import health
         health.start(app)
+
+    @app.template_filter('person')
+    def person(name):
+        """
+        The first name and the initials of a user, for the top bar.
+        User names are kept without spaces ("AdaLovelace"), so words are split at capitals.
+        """
+        words = re.findall(r'[A-Z][^A-Z\s]*|[^A-Z\s]+', name or '') or ['User']
+        initials = words[0][0] + (words[-1][0] if len(words) > 1 else '')
+        return {'first': words[0], 'initials': initials.upper()}
 
     # Make session info available to all templates
     @app.context_processor
