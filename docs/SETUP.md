@@ -212,8 +212,8 @@ Go to `https://<portal public IP>/` and accept the browser's certificate
 warning (the certificate is self-signed; for a real hostname use certbot).
 
 **Sign in with FABRIC** is set up separately, in [section 4](#4-sign-in-with-fabric).
-Before that, click **Login**, then **For testing: log in with a FABRIC service
-token**. Paste a **service** token from the FABRIC portal (resource tokens are
+Before that, open `https://<portal>/token_test` (it is not linked from the
+login page). Paste a **service** token from the FABRIC portal (resource tokens are
 refused), click **Check token**, then **Log in with this token**.
 
 The portal needs outbound HTTPS to `https://uis.fabric-testbed.net` for this.
@@ -423,7 +423,7 @@ then `sudo bash restart.sh`.
 `/token_test` and its "Log in with this token" button keep working alongside
 the sign-in, which is useful for testing. To turn them off in production,
 remove the `/token_test`, `/api/token_test` and `/auth/login` routes from
-`portal/routes/auth.py` and the "For testing" link from `templates/login.html`.
+`portal/routes/auth.py`. The login page does not link to `/token_test`.
 
 ---
 
@@ -530,6 +530,11 @@ portal$ docker compose ps
 
 In `portal.env`, the gateway's certificate is given by its path inside the
 container: `GATEWAY_TLS_VERIFY=/usr/src/app/instance/gateway.crt`.
+
+To keep the data folder outside the checkout (for example on a data volume),
+create `portal/.env` with its full path, e.g.
+`PORTAL_DATA_DIR=/opt/data/production/services/marketplace/instance`. Docker
+Compose reads that file itself; the path inside the container stays the same.
 
 The portal starts even while `vouch/config` is not filled in; only **Sign in
 with FABRIC** needs it. Don't also start `vouch/docker-compose.yml`: that one

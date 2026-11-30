@@ -9,6 +9,9 @@
 #   vouch/config          copy of vouch/config.example, filled in
 #   instance/             created on first start: database, secret key;
 #                         put the gateway's certificate here as instance/gateway.crt
+#
+# To keep that data folder somewhere else (e.g. on a data volume), put its full
+# path in a file named .env in this folder:  PORTAL_DATA_DIR=/opt/data/.../instance
 services:
   nginx:
     image: library/nginx:1
@@ -38,7 +41,7 @@ services:
     env_file:
       - ./portal.env
     volumes:
-      - ./instance:/usr/src/app/instance
+      - ${PORTAL_DATA_DIR:-./instance}:/usr/src/app/instance
     restart: always
 
   vouch-proxy:

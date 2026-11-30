@@ -900,7 +900,7 @@ def test_token_test_page(portal, fabric_uis):
 def test_login_page_without_automated_login(portal):
     page = portal.test_client().get('/login?next=/available_services/x').data
     assert b'Sign in with FABRIC' in page and b'disabled' in page
-    assert b'href="/token_test?next=/available_services/x"' in page
+    assert b'token_test' not in page   # the token test page is not linked from here
     assert b'<textarea' not in page  # no token paste on the login page
 
 
