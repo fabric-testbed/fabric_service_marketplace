@@ -1,5 +1,5 @@
 /* ── FABRIC Service Marketplace ──
-   The look of the new FABRIC portal (beta-4.fabric-testbed.net):
+   The look of the FABRIC portal 2.0 (fabric-portal, v2.0.3):
 
      a navy top bar (#1B3A5C) with the light FABRIC logo and white links
      a grey page (#F5F7FA) with flat white panels: 1px borders, square corners,
@@ -7,7 +7,7 @@
      small Inter text, navy headings, uppercase panel headers
      tinted status pills in place of solid badges
      a one-line footer
-     a light and a dark theme, switched with the button in the top bar
+     a light, a dark and a system theme, switched with the button in the top bar
 
    The --fp-* colours below are the FABRIC portal's own tokens, light and dark.
    This file is plain CSS on top of the stock Bootstrap 5.3 build, so Bootstrap's
@@ -23,6 +23,7 @@
     --fp-sky: #5BC4E5;
     --fp-gold: #F5C518;
     --fp-teal: #2196C9;
+    --fp-red: #D9534F;
 
     --fp-ink: #1B3A5C;
     --fp-ink-body: #2D3540;
@@ -99,6 +100,7 @@
 :root,
 [data-bs-theme=light],
 [data-bs-theme=dark] {
+    --bs-body-font-size: 13px;
     --bs-body-font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --bs-body-color: var(--fp-ink-body);
     --bs-body-bg: var(--fp-page-bg);
@@ -133,7 +135,7 @@
 }
 
 html {
-    font-size: 14px;   /* the FABRIC portal's small text; Bootstrap sizes follow */
+    font-size: 14px;   /* Bootstrap's rem sizes (buttons, fields) follow; body text is 13px */
     height: 100%;
 }
 body {
@@ -213,11 +215,18 @@ body {
 }
 /* "Log in": an outlined button */
 .fabric-navbar .nav-link.topbar-login {
+    display: flex;
+    align-items: center;
+    gap: 5px;
     border: 1px solid rgba(255, 255, 255, 0.3);
     padding: 4px 12px;
     color: rgba(255, 255, 255, 0.9);
     box-shadow: none;
     font-weight: 400;
+    transition: background 0.12s;
+}
+.fabric-navbar .nav-link.topbar-login:hover {
+    background: rgba(255, 255, 255, 0.1);
 }
 /* The light / dark switch */
 .topbar-theme-toggle {
@@ -241,13 +250,86 @@ body {
     outline: 2px solid var(--fp-sky);
     outline-offset: 2px;
 }
-/* It shows the theme in use: a sun in light, a moon in dark */
-.topbar-theme-toggle .icon-moon,
-[data-bs-theme=dark] .topbar-theme-toggle .icon-sun {
+/* It shows the choice: a sun for light, a moon for dark, a screen for the system's */
+.topbar-theme-toggle svg,
+.topbar-theme-label {
     display: none;
 }
-[data-bs-theme=dark] .topbar-theme-toggle .icon-moon {
+[data-theme-pref=light] .topbar-theme-toggle .icon-sun,
+[data-theme-pref=dark] .topbar-theme-toggle .icon-moon,
+[data-theme-pref=system] .topbar-theme-toggle .icon-monitor {
     display: inline;
+}
+
+/* The signed-in user: a round initial and the name */
+.fabric-navbar .nav-link.topbar-account {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 8px;
+    color: rgba(255, 255, 255, 0.9);
+}
+.topbar-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--fp-teal);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+}
+.topbar-avatar-lg {
+    width: 36px;
+    height: 36px;
+    font-size: 14px;
+}
+/* Its menu, as the portal's account panel */
+.dropdown-menu.topbar-panel {
+    width: 240px;
+    padding: 0;
+    margin-top: 4px;
+}
+.topbar-panel-user {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--fp-border-soft);
+}
+.topbar-panel-user > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.topbar-panel-username {
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--fp-ink);
+}
+.topbar-panel-email {
+    font-size: 11px;
+    color: var(--fp-muted);
+}
+.topbar-panel .dropdown-header {
+    padding: 8px 14px 2px;
+}
+.topbar-panel .dropdown-item-text {
+    padding: 3px 14px;
+}
+.topbar-panel .dropdown-item {
+    padding: 8px 14px;
+    margin-top: 6px;
+    border-top: 1px solid var(--fp-border-soft);
+}
+.topbar-panel .topbar-panel-danger,
+.topbar-panel .topbar-panel-danger:hover,
+.topbar-panel .topbar-panel-danger:focus {
+    color: var(--fp-red);
+    font-weight: 500;
 }
 
 .fabric-navbar .navbar-toggler {
@@ -260,8 +342,10 @@ body {
     outline: 2px solid var(--fp-sky);
 }
 /* The opened menu on a small screen: a list under the bar */
-@media (max-width: 991.98px) {
+@media (max-width: 1199.98px) {
     .fabric-navbar .navbar-collapse {
+        max-height: calc(100vh - 52px);
+        overflow-y: auto;
         border-top: 1px solid rgba(255, 255, 255, 0.1);
         margin: 0 -14px;
         padding: 8px 0;
@@ -281,8 +365,26 @@ body {
         border: none;
         padding: 10px 18px;
     }
+    .fabric-navbar .nav-link:not(.active) {
+        color: rgba(255, 255, 255, 0.85);
+    }
+    /* The theme switch is a row of the menu, with its name */
     .topbar-theme-toggle {
-        margin: 4px 12px;
+        justify-content: flex-start;
+        gap: 6px;
+        width: 100%;
+        height: auto;
+        padding: 10px 18px;
+        font-size: 13px;
+    }
+    .topbar-theme-toggle:hover {
+        background: rgba(255, 255, 255, 0.06);
+    }
+    .topbar-theme-label {
+        display: inline;
+    }
+    .fabric-navbar .nav-link.topbar-account {
+        padding: 10px 18px;
     }
     .topbar-divider {
         width: auto;
@@ -308,6 +410,7 @@ body {
     --bs-dropdown-divider-bg: var(--fp-border-soft);
     --bs-dropdown-border-color: var(--fp-border-strong);
     --bs-dropdown-font-size: 12px;
+    --bs-dropdown-min-width: 16rem;
     box-shadow: 0 8px 26px var(--fp-shadow-color);
 }
 .dropdown-header {
@@ -345,6 +448,13 @@ body {
 .fabric-footer-left img {
     flex-shrink: 0;
 }
+.fabric-footer-left a {
+    color: var(--fp-blue);
+    text-decoration: none;
+}
+.fabric-footer-left a:hover {
+    text-decoration: underline;
+}
 .fabric-footer-right {
     display: flex;
     flex-wrap: wrap;
@@ -367,12 +477,16 @@ h1, h2, h3, h4, h5, h6 {
     color: var(--fp-ink);
     line-height: 1.2;
 }
-h1 { font-size: 1.9rem; font-weight: 600; }
-h2 { font-size: 1.4rem; font-weight: 600; }
-h3 { font-size: 1.2rem; font-weight: 600; }
-h4 { font-size: 1.1rem; font-weight: 600; }
-h5 { font-size: 1rem; font-weight: 600; }
-h6 { font-size: 0.9rem; font-weight: 600; }
+/* A page's title (h1, or h2 on these pages) is 19px as on the portal; a section's 15px */
+h1, h2 { font-size: 19px; font-weight: 600; }
+h3 { font-size: 15px; font-weight: 600; }
+h4, h5 { font-size: 14px; font-weight: 600; }
+h6 { font-size: 13px; font-weight: 600; }
+p { line-height: 1.6; }
+::selection {
+    background: rgba(33, 150, 201, 0.22);
+    color: var(--fp-ink);
+}
 
 /* ── Links ── */
 a {
@@ -714,7 +828,7 @@ code, pre {
 
 /* ── Landing page ── */
 .landing-title {
-    font-size: 2rem;
+    font-size: 22px;
     font-weight: 600;
 }
 .landing-icon {

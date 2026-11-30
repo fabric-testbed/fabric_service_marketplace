@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 
 import click
 from flask import Flask, jsonify, render_template, request, session
@@ -93,6 +94,7 @@ def create_app():
     @app.context_processor
     def inject_user():
         return {'current_user': session.get('portal_user'),
+                'current_year': datetime.now().year,
                 'access_help_url': app.config['ACCESS_HELP_URL']}
 
     # Create tables, and add columns introduced after a database was created

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="light">
+<html lang="en" data-bs-theme="light" data-theme-pref="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12,18 +12,25 @@
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/fabric-icon.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    {# The theme chosen with the button in the top bar, set before the page is drawn #}
+    {# The theme chosen with the button in the top bar (light, dark or the system's),
+       set before the page is drawn. Light until the user picks another. #}
     <script>
         (function () {
-            var dark = false;
-            try { dark = localStorage.getItem('fabricMarketplaceTheme') === 'dark'; } catch (e) { /* light */ }
+            var pref = 'light';
+            try {
+                var kept = localStorage.getItem('fabricMarketplaceTheme');
+                if (kept === 'dark' || kept === 'system') pref = kept;
+            } catch (e) { /* light */ }
+            var dark = pref === 'dark' ||
+                (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            document.documentElement.setAttribute('data-theme-pref', pref);
             document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
         })();
     </script>
     {% block head %}{% endblock %}
 </head>
 <body>
-    <nav class="navbar navbar-expand-lg navbar-dark fabric-navbar">
+    <nav class="navbar navbar-expand-xl navbar-dark fabric-navbar">
         <div class="container-fluid">
             <a class="navbar-brand fabric-brand" href="/">
                 <img src="{{ url_for('static', filename='img/fabric-brand-light.png') }}" height="24" alt="FABRIC">
@@ -58,28 +65,42 @@
                 </div>
                 <div class="navbar-nav">
                     <button type="button" class="topbar-theme-toggle" id="theme-toggle"
-                            title="Switch between the light and the dark theme"
-                            aria-label="Switch between the light and the dark theme">
+                            title="Light theme (switch to dark theme)"
+                            aria-label="Light theme. Switch to dark theme">
                         <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg>
                         <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+                        <svg class="icon-monitor" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"></rect><line x1="8" x2="16" y1="21" y2="21"></line><line x1="12" x2="12" y1="17" y2="21"></line></svg>
+                        <span class="topbar-theme-label" id="theme-label">Light theme</span>
                     </button>
                     {% if current_user %}
+                        {% set initial = (current_user.name or 'U')[:1]|upper %}
                         <div class="nav-item dropdown">
-                            <a class="nav-link dropdown-toggle" href="#" id="user-menu" role="button"
-                               data-bs-toggle="dropdown" aria-expanded="false">{{ current_user.name }}</a>
-                            <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="user-menu">
+                            <a class="nav-link topbar-account" href="#" id="user-menu" role="button"
+                               data-bs-toggle="dropdown" aria-expanded="false">
+                                <span class="topbar-avatar" aria-hidden="true">{{ initial }}</span>
+                                <span class="topbar-account-name">{{ current_user.name }}</span>
+                            </a>
+                            <ul class="dropdown-menu dropdown-menu-end topbar-panel" aria-labelledby="user-menu">
+                                <li class="topbar-panel-user">
+                                    <span class="topbar-avatar topbar-avatar-lg" aria-hidden="true">{{ initial }}</span>
+                                    <div>
+                                        <div class="topbar-panel-username">{{ current_user.name }}</div>
+                                        {% if current_user.email %}
+                                        <div class="topbar-panel-email">{{ current_user.email }}</div>
+                                        {% endif %}
+                                    </div>
+                                </li>
                                 <li><h6 class="dropdown-header">Your service projects</h6></li>
                                 {% for p in current_user.service_projects or [] %}
                                 <li><span class="dropdown-item-text small">{{ p.name }}</span></li>
                                 {% else %}
                                 <li><span class="dropdown-item-text small text-muted">None yet</span></li>
                                 {% endfor %}
-                                <li><hr class="dropdown-divider"></li>
-                                <li><a class="dropdown-item" href="#" id="logout-link">Log out</a></li>
+                                <li><a class="dropdown-item topbar-panel-danger" href="#" id="logout-link">Log out</a></li>
                             </ul>
                         </div>
                     {% else %}
-                        {{ nav_link('/login', 'Log in', 'topbar-login') }}
+                        <a class="nav-link topbar-login{% if request.path == '/login' %} active{% endif %}" href="/login"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path><polyline points="10 17 15 12 10 7"></polyline><line x1="15" x2="3" y1="12" y2="12"></line></svg>Log in</a>
                     {% endif %}
                 </div>
             </div>
@@ -93,13 +114,16 @@
     <footer class="fabric-footer">
         <div class="fabric-footer-left">
             <img src="{{ url_for('static', filename='img/nsf.png') }}" width="18" height="18" alt="NSF">
-            <span>Funded by NSF grants CNS-1935966, CNS-2029176, CNS-2029200, CNS-2029235, CNS-2029260,
-                CNS-2029261, CNS-2330891</span>
+            <span>Funded by NSF grants
+                <a href="https://www.nsf.gov/awardsearch/showAward?AWD_ID=1935966" target="_blank" rel="noopener noreferrer">CNS-1935966</a>,
+                CNS-2029176, CNS-2029200, CNS-2029235, CNS-2029260, CNS-2029261, CNS-2330891</span>
         </div>
         <div class="fabric-footer-right">
             <a href="https://portal.fabric-testbed.net/useful-links/aup" target="_blank" rel="noopener">Acceptable Use Policy</a>
+            <a href="https://portal.fabric-testbed.net/useful-links/cookie-policy" target="_blank" rel="noopener">Cookie Policy</a>
+            <a href="https://trustedci.org/" target="_blank" rel="noopener noreferrer">Trusted CI</a>
             <a href="https://www.whatisfabric.net/about" target="_blank" rel="noopener">About FABRIC</a>
-            <span>&copy; FABRIC</span>
+            <span>&copy; FABRIC {{ current_year }}</span>
         </div>
     </footer>
 
@@ -122,12 +146,41 @@
             return _origFetch(url, options);
         };
 
-        document.getElementById('theme-toggle').addEventListener('click', () => {
+        // The theme switch: light, then dark, then the system's, as on the FABRIC portal
+        (function () {
+            const KEY = 'fabricMarketplaceTheme';
+            const NEXT = {light: 'dark', dark: 'system', system: 'light'};
+            const LABELS = {light: 'Light theme', dark: 'Dark theme', system: 'System theme'};
             const root = document.documentElement;
-            const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
-            root.setAttribute('data-bs-theme', next);
-            try { localStorage.setItem('fabricMarketplaceTheme', next); } catch (e) { /* not kept */ }
-        });
+            const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+            const button = document.getElementById('theme-toggle');
+            const label = document.getElementById('theme-label');
+
+            function kept() {
+                try {
+                    const value = localStorage.getItem(KEY);
+                    return value in NEXT ? value : 'light';
+                } catch (e) { return root.getAttribute('data-theme-pref') || 'light'; }
+            }
+            function show(pref) {
+                const dark = pref === 'dark' || (pref === 'system' && systemDark.matches);
+                root.setAttribute('data-theme-pref', pref);
+                root.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+                const next = LABELS[NEXT[pref]].toLowerCase();
+                button.title = `${LABELS[pref]} (switch to ${next})`;
+                button.setAttribute('aria-label', `${LABELS[pref]}. Switch to ${next}`);
+                label.textContent = LABELS[pref];
+            }
+            button.addEventListener('click', () => {
+                const next = NEXT[root.getAttribute('data-theme-pref')] || 'dark';
+                try { localStorage.setItem(KEY, next); } catch (e) { /* not kept */ }
+                show(next);
+            });
+            // The system's theme changed, or another tab changed the choice
+            systemDark.addEventListener('change', () => show(kept()));
+            window.addEventListener('storage', (e) => { if (e.key === KEY) show(kept()); });
+            show(kept());
+        })();
 
         const logoutLink = document.getElementById('logout-link');
         if (logoutLink) {
