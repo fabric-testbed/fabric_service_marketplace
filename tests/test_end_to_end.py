@@ -1461,7 +1461,8 @@ def test_landing_get_started_goes_to_registration(portal):
 
 def test_menu_marks_current_page(portal):
     page = portal.test_client().get('/available_services').get_data(as_text=True)
-    assert 'class="nav-link active" href="/available_services" aria-current="page"' in page
+    assert 'class="icon-rail-item icon-rail-item--active" href="/available_services" aria-current="page"' in page
+    assert 'class="icon-rail-item" href="/"' in page   # the other pages are not marked
     assert 'class="nav-link topbar-login" href="/login"' in page
     assert 'navbar-toggler' in page   # the menu button on small screens
 

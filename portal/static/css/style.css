@@ -138,21 +138,79 @@ html {
     font-size: 14px;   /* Bootstrap's rem sizes (buttons, fields) follow; body text is 13px */
     height: 100%;
 }
+/* The shell, as the FABRIC portal's: the top bar, then the rail beside the page,
+   which scrolls by itself with the footer at its end */
 body {
     display: flex;
     flex-direction: column;
-    min-height: 100vh;
+    height: 100vh;
+    overflow: hidden;
     background-color: var(--fp-page-bg);
     color: var(--fp-ink-body);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
 }
-.main-content {
+.app-shell-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+}
+.app-shell-main {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    background: var(--fp-page-bg);
+}
+.app-shell-content {
     flex: 1 0 auto;
+    padding: 14px 18px 26px;
+}
+
+/* ── Icon rail: this site's pages ── */
+.icon-rail {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    width: 74px;
+    overflow-y: auto;
+    background: var(--fp-surface);
+    border-right: 1px solid var(--fp-border);
+}
+.icon-rail-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 11px 2px;
+    border-left: 3px solid transparent;
+    color: var(--fp-muted);
+    font-size: 9.5px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    line-height: 1.3;
+    text-align: center;
+    text-transform: uppercase;
+    text-decoration: none;
+    transition: background 0.12s, color 0.12s;
+}
+.icon-rail-item:hover {
+    background: var(--fp-border-soft);
+    color: var(--fp-ink-body);
+    text-decoration: none;
+}
+.icon-rail-item--active,
+.icon-rail-item--active:hover {
+    background: var(--fp-blue-tint-fill);
+    color: var(--fp-blue);
+    border-left-color: var(--fp-blue);
 }
 
 /* ── Top bar ── */
 .fabric-navbar {
+    flex-shrink: 0;
     background-color: var(--fp-navy);
     min-height: 52px;
     padding-top: 0;
@@ -205,13 +263,6 @@ body {
     color: #fff;
     font-weight: 600;
     box-shadow: inset 0 -2px 0 var(--fp-gold);
-}
-/* Between this site's pages and the links to the rest of FABRIC */
-.topbar-divider {
-    width: 1px;
-    height: 18px;
-    margin: 0 6px;
-    background: rgba(255, 255, 255, 0.2);
 }
 /* "Log in": an outlined button */
 .fabric-navbar .nav-link.topbar-login {
@@ -385,12 +436,6 @@ body {
     }
     .fabric-navbar .nav-link.topbar-account {
         padding: 10px 18px;
-    }
-    .topbar-divider {
-        width: auto;
-        height: 1px;
-        margin: 4px 14px;
-        background: rgba(255, 255, 255, 0.1);
     }
     .fabric-navbar .dropdown-menu {
         margin: 0 14px 6px;
