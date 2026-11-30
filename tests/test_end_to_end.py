@@ -1484,3 +1484,17 @@ def test_cannot_register_page_links_to_project(portal):
     assert resp.status_code == 403
     project_url = f"https://portal.fabric-testbed.net/projects/{portal.config['PORTAL_PROJECT_ID']}"
     assert f'href="{project_url}"'.encode() in resp.data
+
+
+def test_services_list_search_and_usable_first(portal, service):
+    """Usable services come first; the search box and the "can use" filter are there."""
+    import re
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    page = owner.get('/available_services').get_data(as_text=True)
+    assert 'id="service-search"' in page
+    flags = re.findall(r'class="col service-col" data-usable="(yes|no)"', page)
+    assert flags and flags == sorted(flags, reverse=True)   # every "yes" before any "no"
+    assert ('id="only-usable"' in page) == ('no' in flags)
+    # Visitors are not offered the filter: they can use nothing until they log in
+    assert 'id="only-usable"' not in portal.test_client().get('/available_services').get_data(as_text=True)
