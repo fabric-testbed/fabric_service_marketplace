@@ -1,7 +1,7 @@
 import json
 
 import click
-from flask import Flask, render_template, session
+from flask import Flask, jsonify, render_template, request, session
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -59,6 +59,19 @@ def create_app():
     @app.route('/')
     def landing():
         return render_template('landing.html')
+
+    # "Not found" and "not allowed" as portal pages; as JSON for calls made by scripts
+    def _error_page(code, title, message):
+        def handler(error):
+            if request.method != 'GET' or request.path.startswith('/api/'):
+                return jsonify({"error": title}), code
+            return render_template('error.html', code=code, title=title, message=message), code
+        app.register_error_handler(code, handler)
+
+    _error_page(404, 'Page not found',
+                'There is no page at this address, or it is not open to you.')
+    _error_page(403, 'Not allowed',
+                'Your account is not allowed to open this page.')
 
     # Jinja2 filter to parse JSON strings in templates
     @app.template_filter('from_json')

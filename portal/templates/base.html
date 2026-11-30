@@ -21,21 +21,32 @@
                 <img src="{{ url_for('static', filename='img/fabric-brand.png') }}" height="24" alt="FABRIC">
                 <span class="fabric-subtitle">Service Marketplace</span>
             </a>
-            <div class="navbar-nav ms-auto">
-                <a class="nav-link" href="/available_services">Services</a>
-                {% if current_user %}
-                    {% if current_user.can_register %}
-                    <a class="nav-link" href="/register_service">Register</a>
-                    <a class="nav-link" href="/my_services">My Services</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#main-nav"
+                    aria-controls="main-nav" aria-expanded="false" aria-label="Menu">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            {# One link of the menu; marked when it is the page being shown #}
+            {% macro nav_link(href, label) %}
+            {% set here = request.path == href or request.path.startswith(href ~ '/') %}
+            <a class="nav-link{% if here %} active{% endif %}" href="{{ href }}"{% if here %} aria-current="page"{% endif %}>{{ label }}</a>
+            {% endmacro %}
+            <div class="collapse navbar-collapse" id="main-nav">
+                <div class="navbar-nav ms-auto">
+                    {{ nav_link('/available_services', 'Services') }}
+                    {% if current_user %}
+                        {% if current_user.can_register %}
+                        {{ nav_link('/register_service', 'Register') }}
+                        {{ nav_link('/my_services', 'My Services') }}
+                        {% endif %}
+                        {% if current_user.role == 'admin' %}
+                        {{ nav_link('/admin', 'Admin') }}
+                        {% endif %}
+                        <span class="nav-link text-muted">{{ current_user.name }}</span>
+                        <a class="nav-link" href="#" id="logout-link">Logout</a>
+                    {% else %}
+                        {{ nav_link('/login', 'Login') }}
                     {% endif %}
-                    {% if current_user.role == 'admin' %}
-                        <a class="nav-link" href="/admin">Admin</a>
-                    {% endif %}
-                    <span class="nav-link text-muted">{{ current_user.name }}</span>
-                    <a class="nav-link" href="#" id="logout-link">Logout</a>
-                {% else %}
-                    <a class="nav-link" href="/login">Login</a>
-                {% endif %}
+                </div>
             </div>
         </div>
     </nav>

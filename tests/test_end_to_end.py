@@ -1445,3 +1445,42 @@ def test_request_access_names_the_project(portal, service):
         assert 'Ask on the FABRIC forum' not in outsider.get('/available_services/named-project-svc').get_data(as_text=True)
     finally:
         portal.config['ACCESS_HELP_URL'] = before
+
+
+# ── Pages around the edges: landing, menu, error pages, "can't register yet" ──
+
+def test_landing_get_started_goes_to_registration(portal):
+    client = portal.test_client()
+    assert b'href="/register_service"' in client.get('/').data
+    # Not logged in: registration asks for login and comes back
+    resp = client.get('/register_service')
+    assert resp.status_code == 302 and resp.headers['Location'] == '/login?next=/register_service'
+
+
+def test_menu_marks_current_page(portal):
+    page = portal.test_client().get('/available_services').get_data(as_text=True)
+    assert 'class="nav-link active" href="/available_services" aria-current="page"' in page
+    assert 'class="nav-link" href="/login"' in page
+    assert 'navbar-toggler' in page   # the menu button on small screens
+
+
+def test_error_pages_use_portal_layout(portal):
+    client = portal.test_client()
+    resp = client.get('/no-such-page')
+    assert resp.status_code == 404
+    assert b'Page not found' in resp.data and b'fabric-navbar' in resp.data
+    # Calls made by scripts get JSON
+    resp = client.get('/api/no-such-call')
+    assert resp.status_code == 404 and resp.json == {'error': 'Page not found'}
+    login(client, 'TestConsumer')
+    resp = client.get('/admin')
+    assert resp.status_code == 403 and b'Not allowed' in resp.data and b'fabric-navbar' in resp.data
+
+
+def test_cannot_register_page_links_to_project(portal):
+    client = portal.test_client()
+    login(client, 'TestConsumer')
+    resp = client.get('/register_service')
+    assert resp.status_code == 403
+    project_url = f"https://portal.fabric-testbed.net/projects/{portal.config['PORTAL_PROJECT_ID']}"
+    assert f'href="{project_url}"'.encode() in resp.data

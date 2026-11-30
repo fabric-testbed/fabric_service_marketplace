@@ -107,6 +107,20 @@ body {
     color: var(--fabric-gray);
     border-bottom-color: var(--fabric-yellow);
 }
+/* The page being shown */
+.navbar-light .navbar-nav .nav-link.active {
+    color: var(--fabric-navy);
+    font-weight: 600;
+    border-bottom-color: var(--fabric-yellow);
+}
+/* In the opened menu on a small screen the links are a list: no underlines */
+@media (max-width: 991.98px) {
+    .navbar-light .navbar-nav .nav-link,
+    .navbar-light .navbar-nav .nav-link:hover,
+    .navbar-light .navbar-nav .nav-link.active {
+        border-bottom-color: transparent;
+    }
+}
 
 /* ── Footer ── */
 .fabric-footer {

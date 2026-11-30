@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} - FABRIC Service Marketplace{% endblock %}
+{% block content %}
+<div class="row justify-content-center mt-5">
+    <div class="col-md-6 text-center">
+        <p class="display-4 text-muted mb-2">{{ code }}</p>
+        <h2>{{ title }}</h2>
+        <p class="text-muted">{{ message }}</p>
+        <a href="/available_services" class="btn btn-primary mt-2">Browse services</a>
+        {% if not current_user %}
+        <a href="/login?next={{ request.path|urlencode }}" class="btn btn-outline-primary mt-2 ms-2">Log in</a>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
