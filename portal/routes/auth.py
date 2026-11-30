@@ -71,6 +71,7 @@ def _start_session(identity, signed_in_with):
     session['portal_user'] = {
         'id': user.id,
         'name': user.username,
+        'email': user.email,
         'uuid': user.fabric_uuid,
         'role': user.role,
         'project_ids': project_ids,
