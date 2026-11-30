@@ -39,7 +39,8 @@ auth_bp = Blueprint('auth', __name__)
 
 
 def _default_landing(user):
-    return '/register_service' if user['can_register'] else '/available_services'
+    # Everyone lands on the list of services; authors reach Register from the nav bar.
+    return '/available_services'
 
 
 def _start_session(identity, signed_in_with):

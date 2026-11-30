@@ -126,7 +126,7 @@ def login(client, user_name):
 def service(portal, node):
     """The author registers a service; then the echo node is started."""
     client = portal.test_client()
-    assert login(client, 'TestAuthor') == '/register_service'
+    assert login(client, 'TestAuthor') == '/available_services'
     resp = client.post('/api/register_service', json={
         'service_name': 'echo-svc',
         'description': 'test',
@@ -152,7 +152,7 @@ def service(portal, node):
 # ── Login and permissions ──
 
 def test_author_lands_on_register(portal):
-    assert login(portal.test_client(), 'TestAuthor') == '/register_service'
+    assert login(portal.test_client(), 'TestAuthor') == '/available_services'
 
 
 def test_consumer_cannot_register(portal):
@@ -1004,7 +1004,7 @@ def test_sign_in_does_not_return_to_other_sites(portal):
 def test_sign_in_with_fabric_cookie(portal, fabric_uis):
     client = portal.test_client()
     resp = fabric_sign_in(client, AUTHOR)
-    assert resp.status_code == 302 and resp.headers['Location'] == '/register_service'
+    assert resp.status_code == 302 and resp.headers['Location'] == '/available_services'
     with client.session_transaction() as s:
         user = s['portal_user']
     assert user['uuid'] == AUTHOR and user['signed_in_with'] == 'fabric'
