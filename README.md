@@ -119,7 +119,7 @@ service projects only. Because the portal passes the user's token to service
 nodes, it only ever passes a `service` token. So a service's project must be
 a service project. Every registered service is listed, but a user can
 only use the ones open to a service project they are a member of; the others
-are greyed out with **Request access**, which links to the project's page on
+are marked **Request access**, which links to the project's page on
 the FABRIC portal.
 
 With the token check on, the generated node apps refuse non-service tokens

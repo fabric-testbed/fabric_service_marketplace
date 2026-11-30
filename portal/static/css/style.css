@@ -309,11 +309,12 @@ a:hover {
     color: var(--fabric-navy);
 }
 
-/* A service the user cannot use yet: greyed out, with a "Request access" badge */
-.service-card-locked {
-    opacity: 0.6;
-    filter: grayscale(0.7);
+/* A service the user cannot use yet: only its picture is greyed, so its name and
+   description stay easy to read; the "Request access" badge says what to do */
+.service-card-locked .card-img-top {
+    background-color: var(--fabric-gray-100) !important;
 }
-.service-card-locked:hover {
-    opacity: 0.85;
+.service-card-locked .service-icon {
+    filter: grayscale(1);
+    opacity: 0.55;
 }

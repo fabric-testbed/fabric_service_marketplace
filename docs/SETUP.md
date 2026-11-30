@@ -379,7 +379,7 @@ then `sudo bash restart.sh`.
 1. Open `https://<portal>/login` and click **Sign in with FABRIC**. After
    CILogon you should land on the portal, logged in.
 2. **Available Services** shows your FABRIC service projects at the top. The
-   services open to them are usable; the rest are greyed out.
+   services open to them are usable and listed first; the rest are marked **Request access**.
 3. Open a service and use its widget. The node receives a service token for
    the service project that gives you access; that token also appears on the
    Credential Manager's token page with the comment `FABRIC Service Marketplace: <service>`.
@@ -403,7 +403,7 @@ then `sudo bash restart.sh`.
   admin). Ownership is read from FABRIC at sign-in, so someone newly made an
   owner logs out and signs in again.
 - A **website link** is listed only after an admin approves it.
-- Every service is listed. The ones a user cannot use yet are greyed out with
+- Every service is listed. The ones a user cannot use yet are marked
   **Request access**; the service's page links to its project on the
   FABRIC portal (`FABRIC_PORTAL_URL`), where the user asks to join. After being
   added they log out and sign in again.

@@ -69,13 +69,14 @@ def _project_links(service):
 
 @services_bp.route('/available_services')
 def available_services():
-    """Every registered service is listed. The ones the user cannot use yet (none
-    of their service projects is allowed) are shown greyed out, with Request access."""
+    """Every registered service is listed, the ones the user can use first. The
+    others (none of their service projects is allowed) are marked Request access."""
     user = current_user()
     # Website links waiting for an admin's approval (or rejected) are not listed
     services = Service.query.filter_by(status='active').order_by(Service.created_at.desc()).all()
     usable = {svc.id for svc in services
               if _open_to_everyone(svc) or can_use_service(user, _allowed_projects(svc))}
+    services.sort(key=lambda svc: svc.id not in usable)   # stable: newest first within each group
     return render_template('available_services.html', services=services, usable=usable,
                            service_projects=user.get('service_projects', []) if user else [],
                            active=health.statuses(current_app._get_current_object(), services))

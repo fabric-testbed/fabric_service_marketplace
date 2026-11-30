@@ -141,7 +141,7 @@ Auth required + owner. Same page as the widget builder, but pre-filled with the 
 Shows the service URL. Node services: the generated Flask app (same as the live preview) and how to run it. Website links: "Request sent for approval" and "nothing to install".
 
 ### 4.6 Available Services Gallery (`/available_services`)
-Grid of service cards with icon, name, description, owner, status, and a "Website link" badge for website links. Click → service page. Every active service is listed, for everyone; website links waiting for approval or rejected are not. A service the user cannot use (they are not a member of its service project) is greyed out with a **Request access** badge, or **Log in to use** for visitors; its service page then links to the project's page on the FABRIC portal (`FABRIC_PORTAL_URL/projects/<uuid>`), where the user can ask to join. Logged-in users see their service projects above the grid.
+Grid of service cards with icon, name, description, owner, status, and a "Website link" badge for website links. Click → service page. Every active service is listed, for everyone; website links waiting for approval or rejected are not. A service the user cannot use (they are not a member of its service project) has its icon greyed and a **Request access** badge, or **Log in to use** for visitors, and is listed after the usable ones; its service page then links to the project's page on the FABRIC portal (`FABRIC_PORTAL_URL/projects/<uuid>`), where the user can ask to join. Logged-in users see their service projects above the grid. A search box filters the cards by name, description and owner, and logged-in users can tick **Only services I can use**.
 
 ### 4.7 Individual Service Page (`/available_services/<service_name>`)
 - **Website link**: shows name/description and, for members of its service project, an "Open" link to the service's URL; others get Request access or Log in, as for node services. Nothing is proxied. While it is waiting for approval or rejected, only its owner and admins can open the page (404 for everyone else), with a banner saying so. (A link from before the project rule, with no project, is open to everyone.)
@@ -459,7 +459,7 @@ Widget endpoints are validated at registration: they must be plain paths startin
 | `GET /my_services` | Author | Owner's services list |
 | `PUT /api/services/<name>` | Owner or admin | (legacy) Update service |
 | `DELETE /api/services/<name>` | Owner or admin | Delete service |
-| `GET /available_services` | None | Gallery (services the user cannot use yet are greyed out) |
+| `GET /available_services` | None | Gallery (usable services first; the others are marked Request access) |
 | `GET /available_services/<name>` | None (token gate) | Service page (404 for a link that is not approved, except for its owner and admins) |
 | `GET/POST /available_services/<name>/proxy/<widget_id>` | Service session | Proxy to backend |
 | `GET /admin` | Admin | Admin dashboard, with the website links waiting for approval |

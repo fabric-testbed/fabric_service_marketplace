@@ -21,14 +21,29 @@
 {% endif %}
 
 {% if services %}
-<div class="row row-cols-1 row-cols-md-3 g-4">
+<div class="row g-2 align-items-center mb-3">
+    <div class="col-md-5">
+        <input type="search" id="service-search" class="form-control" placeholder="Search services"
+               aria-label="Search services" autocomplete="off">
+    </div>
+    {% if current_user and usable|length < services|length %}
+    <div class="col-auto">
+        <div class="form-check mb-0">
+            <input class="form-check-input" type="checkbox" id="only-usable">
+            <label class="form-check-label small" for="only-usable">Only services I can use</label>
+        </div>
+    </div>
+    {% endif %}
+</div>
+<div class="row row-cols-1 row-cols-md-3 g-4" id="service-list">
     {% for svc in services %}
-    <div class="col">
+    <div class="col service-col" data-usable="{{ 'yes' if svc.id in usable else 'no' }}"
+         data-text="{{ (svc.display_name ~ ' ' ~ svc.name ~ ' ' ~ svc.description ~ ' ' ~ svc.owner.username)|lower }}">
         <a href="/available_services/{{ svc.name }}" class="text-decoration-none">
             <div class="card h-100 shadow-sm service-card{% if svc.id not in usable %} service-card-locked{% endif %}">
                 <div class="card-img-top d-flex align-items-center justify-content-center"
                      style="height: 120px; background-color: {{ svc.icon_color }}20;">
-                    <div class="rounded-circle d-flex align-items-center justify-content-center"
+                    <div class="rounded-circle d-flex align-items-center justify-content-center service-icon"
                          style="width: 60px; height: 60px; background-color: {{ svc.icon_color }};">
                         <span class="text-white fw-bold fs-4">
                             {{ svc.name[0]|upper }}
@@ -62,9 +77,35 @@
     </div>
     {% endfor %}
 </div>
+<p class="text-muted text-center mt-5 d-none" id="no-match">No services match.</p>
 {% else %}
 <div class="text-center mt-5">
     <p class="text-muted fs-5">No services to show.</p>
 </div>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Show only the services that match the search box and the "can use" checkbox
+(function () {
+    const search = document.getElementById('service-search');
+    if (!search) return;
+    const onlyUsable = document.getElementById('only-usable');
+    const cards = document.querySelectorAll('.service-col');
+    function apply() {
+        const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+        let shown = 0;
+        cards.forEach(card => {
+            const match = words.every(w => card.dataset.text.includes(w))
+                && !(onlyUsable && onlyUsable.checked && card.dataset.usable !== 'yes');
+            card.classList.toggle('d-none', !match);
+            if (match) shown++;
+        });
+        document.getElementById('no-match').classList.toggle('d-none', shown > 0);
+    }
+    search.addEventListener('input', apply);
+    if (onlyUsable) onlyUsable.addEventListener('change', apply);
+})();
+</script>
 {% endblock %}
