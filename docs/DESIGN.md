@@ -118,7 +118,7 @@ netplan (see SETUP.md).
 
 ### 4.2 Login Page (`/login`)
 - **Sign in with FABRIC** button → `PORTAL_LOGIN_URL` (`/auth/fabric/start`: vouch-proxy + CILogon, the same login as the Credential Manager, see §6); disabled while unset.
-- "For testing" link to `/token_test`, where a FABRIC service token can be pasted to log in.
+- No link to `/token_test` (for testing; opened by its address), where a FABRIC service token can be pasted to log in.
 - Accepts either the full JSON blob from the FABRIC portal (containing `id_token`, `refresh_token`, etc.) or just the `id_token` string.
 - `POST /auth/login` (used by `/token_test`) validates the token against FABRIC UIS (see §6).
 - **Success** → session set. Members of `PORTAL_PROJECT_ID` go to `/register_service`; others go to `/available_services` (they can use services but not register them).
@@ -442,7 +442,7 @@ Widget endpoints are validated at registration: they must be plain paths startin
 | Route | Auth | Purpose |
 |---|---|---|
 | `GET /` | None | Landing page |
-| `GET /login` | None | Login page (Sign in with FABRIC button, link to `/token_test`) |
+| `GET /login` | None | Login page (Sign in with FABRIC button) |
 | `POST /auth/login` | None | Log in with a FABRIC service token (used by `/token_test`) |
 | `GET /token_test` | None | For testing: paste a FABRIC service token, see what the portal gets from it, log in with it |
 | `POST /api/token_test` | None | Check a token with FABRIC UIS without logging in |
