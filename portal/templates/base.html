@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12,13 +12,21 @@
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/fabric-icon.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    {# The theme chosen with the button in the top bar, set before the page is drawn #}
+    <script>
+        (function () {
+            var dark = false;
+            try { dark = localStorage.getItem('fabricMarketplaceTheme') === 'dark'; } catch (e) { /* light */ }
+            document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+        })();
+    </script>
     {% block head %}{% endblock %}
 </head>
 <body>
-    <nav class="navbar navbar-expand-lg navbar-light fabric-navbar">
-        <div class="container">
+    <nav class="navbar navbar-expand-lg navbar-dark fabric-navbar">
+        <div class="container-fluid">
             <a class="navbar-brand fabric-brand" href="/">
-                <img src="{{ url_for('static', filename='img/fabric-brand.png') }}" height="24" alt="FABRIC">
+                <img src="{{ url_for('static', filename='img/fabric-brand-light.png') }}" height="24" alt="FABRIC">
                 <span class="fabric-subtitle">Service Marketplace</span>
             </a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#main-nav"
@@ -26,12 +34,12 @@
                 <span class="navbar-toggler-icon"></span>
             </button>
             {# One link of the menu; marked when it is the page being shown #}
-            {% macro nav_link(href, label) %}
+            {% macro nav_link(href, label, extra='') %}
             {% set here = request.path == href or request.path.startswith(href ~ '/') %}
-            <a class="nav-link{% if here %} active{% endif %}" href="{{ href }}"{% if here %} aria-current="page"{% endif %}>{{ label }}</a>
+            <a class="nav-link{% if extra %} {{ extra }}{% endif %}{% if here %} active{% endif %}" href="{{ href }}"{% if here %} aria-current="page"{% endif %}>{{ label }}</a>
             {% endmacro %}
             <div class="collapse navbar-collapse" id="main-nav">
-                <div class="navbar-nav ms-auto">
+                <div class="navbar-nav me-auto">
                     {{ nav_link('/available_services', 'Services') }}
                     {% if current_user %}
                         {% if current_user.can_register %}
@@ -41,6 +49,21 @@
                         {% if current_user.role == 'admin' %}
                         {{ nav_link('/admin', 'Admin') }}
                         {% endif %}
+                    {% endif %}
+                    {# The rest of FABRIC, as in the FABRIC portal's top bar #}
+                    <span class="topbar-divider" aria-hidden="true"></span>
+                    <a class="nav-link" href="https://portal.fabric-testbed.net/" target="_blank" rel="noopener">FABRIC Portal</a>
+                    <a class="nav-link" href="https://learn.fabric-testbed.net/" target="_blank" rel="noopener">Knowledge Base</a>
+                    <a class="nav-link" href="https://portal.fabric-testbed.net/help" target="_blank" rel="noopener">Contact Us</a>
+                </div>
+                <div class="navbar-nav">
+                    <button type="button" class="topbar-theme-toggle" id="theme-toggle"
+                            title="Switch between the light and the dark theme"
+                            aria-label="Switch between the light and the dark theme">
+                        <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg>
+                        <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+                    </button>
+                    {% if current_user %}
                         <div class="nav-item dropdown">
                             <a class="nav-link dropdown-toggle" href="#" id="user-menu" role="button"
                                data-bs-toggle="dropdown" aria-expanded="false">{{ current_user.name }}</a>
@@ -56,7 +79,7 @@
                             </ul>
                         </div>
                     {% else %}
-                        {{ nav_link('/login', 'Log in') }}
+                        {{ nav_link('/login', 'Log in', 'topbar-login') }}
                     {% endif %}
                 </div>
             </div>
@@ -68,32 +91,15 @@
     </main>
 
     <footer class="fabric-footer">
-        <div class="container">
-            <div class="row gy-3 align-items-start">
-                <div class="col-md-4">
-                    <img src="{{ url_for('static', filename='img/fabric-brand.png') }}" height="20" alt="FABRIC">
-                    <p class="small mt-2 mb-0">Services run by FABRIC researchers on the FABRIC testbed.</p>
-                </div>
-                <div class="col-6 col-md-4">
-                    <ul class="list-unstyled small mb-0">
-                        <li><a href="https://portal.fabric-testbed.net/" target="_blank" rel="noopener">FABRIC Portal</a></li>
-                        <li><a href="https://learn.fabric-testbed.net/" target="_blank" rel="noopener">Knowledge Base</a></li>
-                        <li><a href="https://portal.fabric-testbed.net/help" target="_blank" rel="noopener">Contact Us</a></li>
-                    </ul>
-                </div>
-                <div class="col-6 col-md-4">
-                    <ul class="list-unstyled small mb-0">
-                        <li><a href="https://portal.fabric-testbed.net/useful-links/aup" target="_blank" rel="noopener">Acceptable Use Policy</a></li>
-                        <li><a href="https://www.whatisfabric.net/about" target="_blank" rel="noopener">About FABRIC</a></li>
-                    </ul>
-                </div>
-            </div>
-            <div class="d-flex align-items-center mt-3 pt-3 border-top fabric-footer-nsf">
-                <img src="{{ url_for('static', filename='img/nsf.png') }}" width="36" height="36" alt="NSF" class="me-2 flex-shrink-0">
-                <span class="small">FABRIC is funded by NSF grants CNS-1935966, CNS-2029176, CNS-2029200,
-                    CNS-2029235, CNS-2029260, CNS-2029261 and CNS-2330891.</span>
-                <span class="small fw-bold ms-auto ps-3 text-nowrap">&copy; FABRIC</span>
-            </div>
+        <div class="fabric-footer-left">
+            <img src="{{ url_for('static', filename='img/nsf.png') }}" width="18" height="18" alt="NSF">
+            <span>Funded by NSF grants CNS-1935966, CNS-2029176, CNS-2029200, CNS-2029235, CNS-2029260,
+                CNS-2029261, CNS-2330891</span>
+        </div>
+        <div class="fabric-footer-right">
+            <a href="https://portal.fabric-testbed.net/useful-links/aup" target="_blank" rel="noopener">Acceptable Use Policy</a>
+            <a href="https://www.whatisfabric.net/about" target="_blank" rel="noopener">About FABRIC</a>
+            <span>&copy; FABRIC</span>
         </div>
     </footer>
 
@@ -115,6 +121,13 @@
             }
             return _origFetch(url, options);
         };
+
+        document.getElementById('theme-toggle').addEventListener('click', () => {
+            const root = document.documentElement;
+            const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+            root.setAttribute('data-bs-theme', next);
+            try { localStorage.setItem('fabricMarketplaceTheme', next); } catch (e) { /* not kept */ }
+        });
 
         const logoutLink = document.getElementById('logout-link');
         if (logoutLink) {
