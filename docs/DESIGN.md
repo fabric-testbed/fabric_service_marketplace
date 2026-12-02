@@ -275,7 +275,7 @@ Access is decided from the identity:
 | Use a node service | member of the service's project, an active FABRIC **service project** |
 | Register / edit a website link | as any service; it is listed only once approved, and a changed web address needs approval again |
 | Approve / reject a website link | admin (may be the admin's own link) |
-| Use a website link | member of the service's project (the website also has its own login) |
+| Use a website link | member of the service's project (the website also checks FABRIC sign-in itself) |
 
 `project_ids` comes from the user's FABRIC roles (`/people/<uuid>`) and is only
 shown on `/token_test`. `service_projects` is the user's active projects

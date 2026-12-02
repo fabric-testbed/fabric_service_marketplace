@@ -7,7 +7,7 @@ db = SQLAlchemy()
 # How a service decides who may call it:
 #   fabric_token  node service: app on the author's nodes; the portal passes the user's FABRIC
 #                 token (Authorization: Bearer) and the app checks it with FABRIC
-#   link          web service: a website at its own URL with its own login; listed once an
+#   link          web service: a website at its own URL behind FABRIC sign-in; listed once an
 #                 admin approved it (security review ticket); the portal only links to it
 SERVICE_AUTH_MODES = ('fabric_token', 'link')
 

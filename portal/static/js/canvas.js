@@ -6,7 +6,7 @@
 
 let currentWidget = null;
 
-// ── Kind of service: fabric_token (Node Service, on the author's nodes) or link (Web Service, a website with its own login; approved by an admin) ──
+// ── Kind of service: fabric_token (Node Service, on the author's nodes) or link (Web Service, a website behind FABRIC sign-in; approved by an admin) ──
 
 function getAuthMode() {
     const checked = document.querySelector('input[name="auth-mode"]:checked');

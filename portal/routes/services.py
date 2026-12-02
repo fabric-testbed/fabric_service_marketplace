@@ -93,7 +93,7 @@ def service_page(service_name):
             abort(404)
 
     if service.auth_mode == 'link':
-        # Website link: hosted elsewhere with its own login. Members of its service
+        # Web service: hosted elsewhere, behind FABRIC sign-in. Members of its service
         # project get the link; others are shown how to ask for access. A link an
         # admin added without a project is for everyone.
         allowed = (_open_to_everyone(service) or can_use_service(user, _allowed_projects(service))

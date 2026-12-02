@@ -89,8 +89,8 @@ and an admin applies the reviewed address on the Admin page.
 
 | | **Node Service** (`fabric_token`) | **Web Service** (`link`, security review, approved by an admin) |
 |---|---|---|
-| Use when | The service runs on the author's slice VMs | Already a website with its own login or tokens |
-| Who checks the user | The portal (login and service project membership); optionally also the node (checks the token with FABRIC, on by default) | The portal shows the link to members of the service project only; the website does its own login |
+| Use when | The service runs on the author's slice VMs | Already a website behind FABRIC sign-in (FABRIC account or token) |
+| Who checks the user | The portal (login and service project membership); optionally also the node (checks the token with FABRIC, on by default) | The portal shows the link to members of the service project only; the website checks the user's FABRIC sign-in itself |
 | Node receives | `Authorization: Bearer <user's FABRIC service token>` + `X-Fabric-User-Uuid/Name` | — (not proxied) |
 | Registered by | an owner of the service project: name, project, nodes (FABnetv6 or FABNetv4 address), widget. Listed at once | an owner of the service project requests it (project only); an admin adds name, web address and description from the security review |
 | Author runs | the generated `app.py` (built from the form), `service_node/example_app.py`, or their own existing API (any path) | nothing |

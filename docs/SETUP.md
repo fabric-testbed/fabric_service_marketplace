@@ -300,8 +300,8 @@ author's docs.
 
 ### Web Service (requested, added by an admin after a security review)
 
-For a service that already has its own public address and its own login or
-tokens. Nothing to install.
+For a service that already has its own public address and checks FABRIC
+sign-in itself (the user's FABRIC account or token). Nothing to install.
 
 1. **Request (one click).** On the registration form the owner picks the service
    project (one they own, with no service yet), chooses **Web Service** and clicks
