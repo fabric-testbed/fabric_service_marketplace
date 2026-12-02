@@ -106,9 +106,14 @@ def _set_project(service, access_project_ids):
             service.project_claim = None
         elif service.project_claim is not None:
             service.project_claim.project_id = access_project_ids[0]
+            # Always written, even if it already reads as this project: a request that
+            # read the service earlier may load a claim another one changed since, and
+            # its save must put service and claim on the same project.
+            flag_modified(service.project_claim, 'project_id')
         else:
             service.project_claim = ServiceProjectClaim(project_id=access_project_ids[0])
         service.access_project_id = access_project_ids[0]
+        flag_modified(service, 'access_project_id')
         service.access_project_ids_json = json.dumps(access_project_ids)
         service.access_project_name = None
     # Keep the project's name, to show to people who are not members of it (they

@@ -1773,3 +1773,49 @@ def test_project_changes_at_the_same_moment_leave_one_claim(portal, monkeypatch)
             assert [c.project_id for c in claims] == [svc.access_project_id] == [RESEARCH_PROJECT]
             for freed in (CONSUMER_PROJECT, SECOND_SERVICE_PROJECT):
                 assert ServiceProjectClaim.query.filter_by(project_id=freed).first() is None
+
+
+def test_stale_edit_saved_last_keeps_service_and_claim_together(portal, monkeypatch):
+    """A request reads the service (project A); another moves it to B; the first loads
+    the claim (now B) and also chooses B; a third moves it to C; the first saves last.
+    Service and claim must end on the same project (B), leaving C free."""
+    from flask import session as flask_session
+    from sqlalchemy.orm import Session
+    from models import Service, ServiceProjectClaim, db
+    import routes.registration as registration
+    from fabric_uis_standin import SECOND_SERVICE_PROJECT as B, RESEARCH_PROJECT as C
+    A = CONSUMER_PROJECT
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    with portal_config(portal, ONE_SERVICE_PER_PROJECT=True):
+        with portal.app_context():
+            ServiceProjectClaim.query.delete()
+            db.session.commit()
+        monkeypatch.setattr(registration, '_service_using_project', lambda project, service=None: None)
+        body = dict(NODE_SERVICE, service_name='stale-edit-svc', access_project_ids=[A])
+        assert owner.post('/api/register_service', json=body).status_code == 201
+
+        with portal.test_request_context():
+            flask_session['portal_user'] = {'service_projects': []}
+            sessions = []
+
+            def load():
+                sessions.append(Session(db.engine))
+                return sessions[-1].query(Service).filter_by(name='stale-edit-svc').one()
+            try:
+                stale = load()                       # reads project A; claim not loaded yet
+                other = load()
+                registration._set_project(other, [B])
+                sessions[1].commit()
+                registration._set_project(stale, [B])   # loads the claim: already B
+                third = load()
+                registration._set_project(third, [C])
+                sessions[2].commit()
+                sessions[0].commit()                 # the stale request saves last
+            finally:
+                for s in sessions:
+                    s.close()
+            svc = Service.query.filter_by(name='stale-edit-svc').one()
+            claims = ServiceProjectClaim.query.filter_by(service_id=svc.id).all()
+            assert [c.project_id for c in claims] == [svc.access_project_id] == [B]
+            assert ServiceProjectClaim.query.filter_by(project_id=C).first() is None
