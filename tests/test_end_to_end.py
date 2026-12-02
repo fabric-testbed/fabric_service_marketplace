@@ -1610,12 +1610,14 @@ def test_registration_steps_and_review_ticket(portal):
     assert 'Register a FABRIC Service' in page
     # No ticket to enter: the review form opens once the service is saved
     assert 'id="review-form-note"' in page and 'id="svc-review-ticket"' not in page
-    assert 'id="no-project-alert"' not in page and 'Need another one?' in page
-    # An admin who owns no service project gets the form, with the request box in step 1
+    assert 'Need another one?' in page
+    # An admin who owns no service project gets no form either: only how to request one
     admin = portal.test_client()
     with as_admin(portal, admin, 'TestOutsider'):
-        page = admin.get('/register_service').get_data(as_text=True)
-        assert 'id="no-project-alert"' in page and portal.config['SERVICE_PROJECT_REQUEST_URL'] in page
+        resp = admin.get('/register_service')
+        page = resp.get_data(as_text=True)
+        assert resp.status_code == 403 and 'You do not own any service project' in page
+        assert portal.config['SERVICE_PROJECT_REQUEST_URL'] in page and 'id="svc-project"' not in page
 
     link = {'service_name': 'ticket-link', 'auth_mode': 'link', 'access_project_ids': [CONSUMER_PROJECT],
             'link_url': 'https://example.org/ticket',
@@ -1659,9 +1661,11 @@ def test_one_service_per_project(portal, service):
                       'link_url': 'https://example.org/second'}):
             resp = owner.post('/api/register_service', json=dict(body, access_project_ids=[CONSUMER_PROJECT]))
             assert resp.status_code == 400 and 'already has a service' in resp.json['error'], resp.json
-        # The form shows the project greyed out, with the service it has
-        page = owner.get('/register_service').get_data(as_text=True)
-        assert f'window.USED_PROJECTS = {{"{CONSUMER_PROJECT}": ' in page
+        # Their only project has a service: no form, only how to request another project
+        resp = owner.get('/register_service')
+        page = resp.get_data(as_text=True)
+        assert resp.status_code == 403 and 'Each of your service projects already has a service' in page
+        assert portal.config['SERVICE_PROJECT_REQUEST_URL'] in page and 'id="svc-project"' not in page
         # A service that already shares its project keeps it when edited
         resp = owner.post('/api/update_service', json=dict(shared, description='still here'))
         assert resp.status_code == 200, resp.json

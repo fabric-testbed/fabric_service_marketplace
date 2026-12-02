@@ -9,37 +9,16 @@
 
 <div class="row">
     <div class="col-12">
-        {% set owned_projects = (current_user.service_projects if current_user else []) | default([], true) | selectattr('owner') | list %}
         <!-- Step 1: every service belongs to a FABRIC service project that the author owns -->
         <div class="card mb-3" id="projects-section">
             <div class="card-header"><strong>1. Service project</strong></div>
             <div class="card-body">
-                {% if not owned_projects and not edit_mode %}
-                <div class="alert alert-warning mb-3" id="no-project-alert">
-                    <strong>You need a FABRIC service project first.</strong>
-                    Every service belongs to a service project, and only its owner can register the service.
-                    Its members are the people who can use the service.
-                    <ol class="mb-2 mt-2">
-                        <li>Request a service project on the FABRIC help desk. Give it the service's name and
-                            say what the service does.</li>
-                        <li>Once it is approved, come back here and refresh your projects.</li>
-                    </ol>
-                    {% if service_project_request_url %}
-                    <a href="{{ service_project_request_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-primary">Request a service project</a>
-                    {% endif %}
-                    {% if current_user.signed_in_with == 'fabric' %}
-                    <a href="{{ url_for('auth.fabric_login_start', next=request.path) }}" class="btn btn-sm btn-outline-secondary">Refresh my projects</a>
-                    {% else %}
-                    <span class="small text-muted ms-1">Then log in again to refresh your projects.</span>
-                    {% endif %}
-                </div>
-                {% endif %}
                 <label class="form-label" for="svc-project">Service project</label>
                 <select id="svc-project" class="form-select"></select>
                 <div class="form-text">
                     Its members can use the service; everyone else sees it with "Request access".
                     Only the service projects you own are listed, and each one can have one service.
-                    {% if owned_projects and service_project_request_url %}
+                    {% if service_project_request_url %}
                     Need another one? <a href="{{ service_project_request_url }}" target="_blank" rel="noopener">Request a service project</a>.
                     {% endif %}
                 </div>

@@ -346,7 +346,13 @@ def _template_for(service):
 @registration_bp.route('/register_service')
 @author_page
 def register_service_page():
-    return render_template('register_service.html', used_projects=_used_projects())
+    # Without a service project that can take a new service there is nothing to fill
+    # in: show how to request one instead of the form (admins too)
+    used = _used_projects()
+    owned = _owned_service_projects()
+    if not [p for p in owned if p['uuid'] not in used]:
+        return render_template('not_author.html', all_used=bool(owned)), 403
+    return render_template('register_service.html', used_projects=used)
 
 
 @registration_bp.route('/api/register_service', methods=['POST'])

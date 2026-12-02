@@ -223,8 +223,8 @@ Check with `curl -sI https://uis.fabric-testbed.net | head -1` on the portal.
 ## 3. Service authors
 
 Every service belongs to one FABRIC **service project** that the author owns.
-Authors who own none see a **Request a service project** button on the
-registration form, which opens the FABRIC help desk form
+Authors who own none, or whose service projects all have a service already,
+get no form: Register shows only a **Request a service project** button, which opens the FABRIC help desk form
 (`PORTAL_SERVICE_PROJECT_REQUEST_URL`). Once the project is approved,
 **Refresh my projects** reads their projects again (no new login while the
 FABRIC sign-in is valid).

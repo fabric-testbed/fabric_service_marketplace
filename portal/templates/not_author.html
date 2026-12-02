@@ -4,11 +4,19 @@
 <div class="row justify-content-center mt-5">
     <div class="col-md-7">
         <div class="alert alert-warning" id="no-service-project">
+            {% if all_used %}
+            <h5>Each of your service projects already has a service</h5>
+            <p class="mb-2">
+                A service project has one service. To register another service, request a new service
+                project first, or change an existing service on <a href="/my_services">My Services</a>:
+            </p>
+            {% else %}
             <h5>You do not own any service project</h5>
             <p class="mb-2">
                 Every FABRIC service belongs to a service project, and only its owner can register the
                 service. Request a service project first:
             </p>
+            {% endif %}
             <ol class="mb-3">
                 <li>Request a service project on the FABRIC help desk. Give it the service's name and say
                     what the service does.</li>
