@@ -66,21 +66,29 @@ holds the other's address:
 `sudo FLASK_APP=app.py venv/bin/flask check-gateway` (in `portal/`) checks the
 URL, TLS cert, IP allowlist and secret in one call.
 
+## Registering a FABRIC service
+
+1. **Service project.** Every service belongs to one FABRIC service project, and
+   only an owner (or lead, or creator) of that project can register it. Authors
+   who own none request one on the FABRIC help desk (the form links to it,
+   `PORTAL_SERVICE_PROJECT_REQUEST_URL`), then refresh their projects.
+2. **Kind of service:** a **Node Service** or a **Web Service** (below).
+3. **Details:** name, description, and for node services the nodes and widget.
+
+A Web Service also needs a **security review**: the author requests it on the
+FABRIC help desk (`PORTAL_WEB_SERVICE_REVIEW_URL`) and enters the ticket number
+on the form. It is saved as *Waiting for approval* and listed only after an
+admin has checked the ticket and the web address and approved it on the Admin
+page; this applies to admins' own web services too.
+
 ## Two kinds of service
 
-A service is registered by an owner (or lead, or creator) of a FABRIC service
-project, under that one project. It is either an app on the author's FABRIC
-nodes, or a link to an existing website (for example a service with its own
-login or token page). A website link is saved as *Waiting for approval* and is
-listed only after an admin has checked its web address and approved it on the
-Admin page; this applies to admins' own links too.
-
-| | **App on my FABRIC nodes** (`fabric_token`) | **Website link** (`link`, approved by an admin) |
+| | **Node Service** (`fabric_token`) | **Web Service** (`link`, security review, approved by an admin) |
 |---|---|---|
 | Use when | The service runs on the author's slice VMs | Already a website with its own login or tokens |
 | Who checks the user | The portal (login and service project membership); optionally also the node (checks the token with FABRIC, on by default) | The portal shows the link to members of the service project only; the website does its own login |
 | Node receives | `Authorization: Bearer <user's FABRIC service token>` + `X-Fabric-User-Uuid/Name` | — (not proxied) |
-| Registered by | an owner of the service project: name, project, nodes (FABnetv6 or FABNetv4 address), widget. Listed at once | an owner of the service project: name, project, web address. Listed after an admin approves it |
+| Registered by | an owner of the service project: name, project, nodes (FABnetv6 or FABNetv4 address), widget. Listed at once | an owner of the service project: name, project, web address, review ticket. Listed after an admin approves it |
 | Author runs | the generated `app.py` (built from the form), `service_node/example_app.py`, or their own existing API (any path) | nothing |
 | Usable without the portal | Yes, from any VM on the same FABnet: `curl -H "Authorization: Bearer $FABRIC_TOKEN" http://[node]:8080/...` | Yes, it's a website |
 | Health check | `GET /health` on the node, no token needed | — |

@@ -380,7 +380,7 @@ def test_website_links_have_no_status(portal):
     client = portal.test_client()
     with as_admin(portal, client, 'TestAuthor'):
         client.post('/api/register_service', json={
-            'service_name': 'link-no-status', 'auth_mode': 'link', 'access_project_ids': [CONSUMER_PROJECT], 'link_url': 'https://example.org'})
+            'service_name': 'link-no-status', 'auth_mode': 'link', 'review_ticket': 'SR-1', 'access_project_ids': [CONSUMER_PROJECT], 'link_url': 'https://example.org'})
     page = client.get('/available_services/link-no-status').data
     assert ACTIVE not in page and INACTIVE not in page
 
@@ -623,16 +623,17 @@ def as_admin(portal, client, user_name):
             db.session.commit()
 
 
-def approve_link(admin_client, name, url):
+def approve_link(admin_client, name, url, ticket='SR-1'):
     """As an admin: approve a website link, as on the Admin page."""
-    resp = admin_client.post(f'/admin/services/{name}/review', json={'decision': 'approve', 'link_url': url})
+    resp = admin_client.post(f'/admin/services/{name}/review',
+                             json={'decision': 'approve', 'link_url': url, 'review_ticket': ticket})
     assert resp.status_code == 200, resp.json
 
 
 def test_owner_asks_for_a_link_and_an_admin_approves_it(portal, service):
     owner = portal.test_client()
     login(owner, 'TestAuthor')
-    link = {'service_name': 'asked-link', 'title': 'Asked Link', 'auth_mode': 'link',
+    link = {'service_name': 'asked-link', 'title': 'Asked Link', 'auth_mode': 'link', 'review_ticket': 'SR-1',
             'link_url': 'https://example.org/asked', 'access_project_ids': [CONSUMER_PROJECT]}
 
     # Needs a service project the author owns
@@ -641,6 +642,11 @@ def test_owner_asks_for_a_link_and_an_admin_approves_it(portal, service):
     member = portal.test_client()
     login(member, 'TestMemberAuthor')
     assert member.post('/api/register_service', json=link).status_code == 400
+
+    # Needs the security review ticket: none, or text without a ticket number, is refused
+    for ticket in ('', 'please review', None):
+        resp = owner.post('/api/register_service', json=dict(link, review_ticket=ticket))
+        assert resp.status_code == 400 and 'ticket' in resp.json['error'], resp.json
 
     # The request is saved, waiting for approval
     resp = owner.post('/api/register_service', json=link)
@@ -661,15 +667,17 @@ def test_owner_asks_for_a_link_and_an_admin_approves_it(portal, service):
     admin = portal.test_client()
     with as_admin(portal, admin, 'TestOutsider'):
         page = admin.get('/admin').get_data(as_text=True)
-        assert 'Website links waiting for approval' in page and 'https://example.org/asked' in page
+        assert 'Web services waiting for approval' in page and 'SR-1' in page and 'https://example.org/asked' in page
         assert admin.get('/available_services/asked-link').status_code == 200
         assert admin.post('/admin/services/asked-link/review', json={'decision': 'maybe'}).status_code == 400
         # Approval is for the address the admin was shown: not for one changed since, or none
-        for seen in ({}, {'link_url': 'https://example.org/something-else'}):
+        for seen in ({}, {'link_url': 'https://example.org/something-else', 'review_ticket': 'SR-1'},
+                     {'link_url': 'https://example.org/asked'},
+                     {'link_url': 'https://example.org/asked', 'review_ticket': 'SR-2'}):
             resp = admin.post('/admin/services/asked-link/review', json=dict(seen, decision='approve'))
             assert resp.status_code == 409, resp.json
         resp = admin.post('/admin/services/asked-link/review',
-                          json={'decision': 'approve', 'link_url': 'https://example.org/asked'})
+                          json={'decision': 'approve', 'link_url': 'https://example.org/asked', 'review_ticket': 'SR-1'})
         assert resp.json == {'ok': True, 'status': 'active'}
         # Node services are not reviewed
         assert admin.post('/admin/services/echo-svc/review', json={'decision': 'reject'}).status_code == 400
@@ -685,9 +693,21 @@ def test_owner_asks_for_a_link_and_an_admin_approves_it(portal, service):
     assert b'Request access' in page.data
     assert b'Request access' in outsider.get('/available_services').data
 
-    # Editing the description keeps it approved; a new web address needs approval again
+    # Editing the description keeps it approved (the same ticket, typed as a link, too);
+    # a new review ticket or web address needs approval again
     resp = owner.post('/api/update_service', json=dict(link, description='new words'))
     assert resp.json['status'] == 'active'
+    resp = owner.post('/api/update_service', json=dict(link, review_ticket='https://x.atlassian.net/browse/sr-1'))
+    assert resp.json['status'] == 'active'
+    resp = owner.post('/api/update_service', json=dict(link, review_ticket='SR-2'))
+    assert resp.json['status'] == 'pending'
+    with as_admin(portal, admin, 'TestOutsider'):
+        assert admin.post('/admin/services/asked-link/review', json={
+            'decision': 'approve', 'link_url': 'https://example.org/asked', 'review_ticket': 'SR-1'}).status_code == 409
+        approve_link(admin, 'asked-link', 'https://example.org/asked', ticket='SR-2')
+    resp = owner.post('/api/update_service', json=dict(link, review_ticket='SR-2', description='more'))
+    assert resp.json['status'] == 'active'
+    link['review_ticket'] = 'SR-2'
     resp = owner.post('/api/update_service', json=dict(link, link_url='https://example.org/other'))
     assert resp.json['status'] == 'pending'
     assert consumer.get('/available_services/asked-link').status_code == 404
@@ -710,7 +730,7 @@ def test_link_service(portal):
 
 def _check_link_service(portal, client):
     resp = client.post('/api/register_service', json={
-        'service_name': 'link-svc', 'auth_mode': 'link', 'access_project_ids': [CONSUMER_PROJECT],
+        'service_name': 'link-svc', 'auth_mode': 'link', 'review_ticket': 'SR-1', 'access_project_ids': [CONSUMER_PROJECT],
         'link_url': 'https://example.org/my-service', 'description': 'hosted elsewhere'})
     assert resp.status_code == 201, resp.json
     assert resp.json['flask_template'] is None
@@ -719,7 +739,7 @@ def _check_link_service(portal, client):
 
     # A link without a service project is refused, for admins too
     resp = client.post('/api/register_service', json={
-        'service_name': 'link-no-project', 'auth_mode': 'link', 'link_url': 'https://example.org/x'})
+        'service_name': 'link-no-project', 'auth_mode': 'link', 'review_ticket': 'SR-1', 'link_url': 'https://example.org/x'})
     assert resp.status_code == 400
 
     # Listed for everyone; the link itself is for members of its service project
@@ -727,7 +747,7 @@ def _check_link_service(portal, client):
     page = anonymous.get('/available_services/link-svc')
     assert page.status_code == 200
     assert b'href="https://example.org/my-service"' not in page.data
-    assert b'Website link' in anonymous.get('/available_services').data
+    assert b'Web Service' in anonymous.get('/available_services').data
 
     # Never proxied, even for a logged-in project member
     login(anonymous, 'TestConsumer')
@@ -741,7 +761,7 @@ def test_link_rejects_bad_urls(portal, url):
     client = portal.test_client()
     with as_admin(portal, client, 'TestAuthor'):
         resp = client.post('/api/register_service', json={
-            'service_name': 'link-bad', 'auth_mode': 'link', 'access_project_ids': [CONSUMER_PROJECT], 'link_url': url})
+            'service_name': 'link-bad', 'auth_mode': 'link', 'review_ticket': 'SR-1', 'access_project_ids': [CONSUMER_PROJECT], 'link_url': url})
         assert resp.status_code == 400
         assert 'Only admins' not in resp.json['error']
 
@@ -751,7 +771,7 @@ def test_switch_mode_on_edit(portal):
     _register(portal, 'switcher', 'GET', 8080)
     with as_admin(portal, client, 'TestAuthor'):
         resp = client.post('/api/update_service', json={
-            'service_name': 'switcher', 'auth_mode': 'link', 'access_project_ids': [CONSUMER_PROJECT], 'link_url': 'https://example.org'})
+            'service_name': 'switcher', 'auth_mode': 'link', 'review_ticket': 'SR-1', 'access_project_ids': [CONSUMER_PROJECT], 'link_url': 'https://example.org'})
     assert resp.status_code == 200, resp.json
     assert b'href="https://example.org"' in client.get('/available_services/switcher').data
     assert client.get('/edit_service/switcher').status_code == 200
@@ -1153,7 +1173,7 @@ def test_approved_website_links_are_listed_for_everyone(portal):
     client = portal.test_client()
     with as_admin(portal, client, 'TestAuthor'):
         client.post('/api/register_service', json={
-            'service_name': 'link-for-all', 'auth_mode': 'link', 'access_project_ids': [CONSUMER_PROJECT], 'link_url': 'https://example.org'})
+            'service_name': 'link-for-all', 'auth_mode': 'link', 'review_ticket': 'SR-1', 'access_project_ids': [CONSUMER_PROJECT], 'link_url': 'https://example.org'})
         # An admin's own link waits for approval too
         assert b'link-for-all' not in portal.test_client().get('/available_services').data
         approve_link(client, 'link-for-all', 'https://example.org')
@@ -1390,7 +1410,7 @@ def test_approval_does_not_carry_over_to_an_address_changed_at_the_same_time(por
     from models import Service, db
     owner = portal.test_client()
     login(owner, 'TestAuthor')
-    link = {'service_name': 'raced-link', 'auth_mode': 'link',
+    link = {'service_name': 'raced-link', 'auth_mode': 'link', 'review_ticket': 'SR-1',
             'link_url': 'https://example.org/first', 'access_project_ids': [CONSUMER_PROJECT]}
     assert owner.post('/api/register_service', json=link).status_code == 201
 
@@ -1542,3 +1562,30 @@ def test_user_menu_and_my_services_actions(portal, service):
     assert 'id="delete-modal"' in page and 'confirm(' not in page and 'alert(' not in page
     # The service page no longer repeats who is logged in
     assert 'Logged in as' not in client.get('/available_services/echo-svc').get_data(as_text=True)
+
+
+def test_registration_steps_and_review_ticket(portal):
+    """Step 1 sends authors without a service project to the help desk; a web service's
+    review ticket may be given as its number or as a link to it."""
+    member = portal.test_client()
+    login(member, 'TestMemberAuthor')  # may register, but owns no service project
+    page = member.get('/register_service').get_data(as_text=True)
+    assert 'Register a FABRIC Service' in page
+    assert 'id="no-project-alert"' in page and portal.config['SERVICE_PROJECT_REQUEST_URL'] in page
+    assert portal.config['WEB_SERVICE_REVIEW_URL'] in page
+
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    page = owner.get('/register_service').get_data(as_text=True)
+    assert 'id="no-project-alert"' not in page and 'Need another one?' in page
+
+    link = {'service_name': 'ticket-link', 'auth_mode': 'link', 'access_project_ids': [CONSUMER_PROJECT],
+            'link_url': 'https://example.org/ticket',
+            'review_ticket': 'https://fabric-testbed.atlassian.net/servicedesk/customer/portal/2/abc-42'}
+    resp = owner.post('/api/register_service', json=link)
+    assert resp.status_code == 201, resp.json
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        page = admin.get('/admin').get_data(as_text=True)
+        assert 'href="https://fabric-testbed.atlassian.net/browse/ABC-42"' in page
+    assert b'ABC-42' in owner.get('/register_service/success/ticket-link').data

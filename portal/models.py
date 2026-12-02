@@ -5,9 +5,10 @@ from flask_sqlalchemy import SQLAlchemy
 db = SQLAlchemy()
 
 # How a service decides who may call it:
-#   fabric_token  app on the author's nodes; the portal passes the user's FABRIC
+#   fabric_token  node service: app on the author's nodes; the portal passes the user's FABRIC
 #                 token (Authorization: Bearer) and the app checks it with FABRIC
-#   link          a website at its own URL with its own login (admins only); portal only links to it
+#   link          web service: a website at its own URL with its own login; listed once an
+#                 admin approved it (security review ticket); the portal only links to it
 SERVICE_AUTH_MODES = ('fabric_token', 'link')
 
 
@@ -47,6 +48,7 @@ class Service(db.Model):
     nodes_json = db.Column(db.Text, nullable=True)         # JSON array of {name, ipv6, port}
     auth_mode = db.Column(db.String, nullable=False, default='fabric_token')  # see SERVICE_AUTH_MODES
     link_url = db.Column(db.String, nullable=True)       # website links only
+    review_ticket = db.Column(db.String, nullable=True)  # web services: help desk ticket of the security review
     icon_color = db.Column(db.String, default='#3B82F6')
     canvas_json = db.Column(db.Text, nullable=False)  # JSON array of widgets
     status = db.Column(db.String, nullable=False, default='active')

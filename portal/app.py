@@ -24,6 +24,7 @@ def _upgrade_database():
         'details': 'TEXT',
         'access_project_name': 'VARCHAR',
         'allow_owner_email': 'BOOLEAN NOT NULL DEFAULT 0',
+        'review_ticket': 'VARCHAR',
     }
     with db.engine.begin() as conn:
         for name, ddl in new_columns.items():
@@ -106,7 +107,10 @@ def create_app():
     def inject_user():
         return {'current_user': session.get('portal_user'),
                 'current_year': datetime.now().year,
-                'access_help_url': app.config['ACCESS_HELP_URL']}
+                'access_help_url': app.config['ACCESS_HELP_URL'],
+                'service_project_request_url': app.config['SERVICE_PROJECT_REQUEST_URL'],
+                'web_service_review_url': app.config['WEB_SERVICE_REVIEW_URL'],
+                'jira_ticket_url': app.config['JIRA_TICKET_URL']}
 
     # Create tables, and add columns introduced after a database was created
     with app.app_context():

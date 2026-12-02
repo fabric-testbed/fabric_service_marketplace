@@ -57,13 +57,15 @@ def review_service(service_name):
     # slip a different address in between them.
     query = Service.query.filter_by(id=service.id, auth_mode='link')
     if decision == 'approve':
-        query = query.filter_by(link_url=data.get('link_url') or '')
+        # ...and for the security review ticket the admin was shown
+        query = query.filter_by(link_url=data.get('link_url') or '',
+                                review_ticket=data.get('review_ticket') or None)
     new_status = 'active' if decision == 'approve' else 'rejected'
     changed = query.update({'status': new_status}, synchronize_session=False)
     db.session.commit()
     if not changed:
-        return jsonify({"error": "The web address was changed after you opened this page. "
-                                 "Reload the page and check the new address."}), 409
+        return jsonify({"error": "The web address or review ticket was changed after you opened "
+                                 "this page. Reload the page and check them again."}), 409
     return jsonify({"ok": True, "status": new_status})
 
 

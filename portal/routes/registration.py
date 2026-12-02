@@ -23,6 +23,17 @@ MAX_TITLE_LENGTH = 80
 MAX_DETAILS_LENGTH = 4000   # the longer "About this service" text
 # Widget endpoints are paths on the service node, e.g. /api/service_config or /v1/measure
 ENDPOINT_RE = re.compile(r'^/[A-Za-z0-9_\-./]+$')
+# Help desk ticket of a web service's security review, e.g. ABC-123
+TICKET_RE = re.compile(r'\b([A-Z][A-Z0-9_]{1,19}-[0-9]{1,9})\b')
+
+
+def _review_ticket(value):
+    """The ticket number in what the owner typed: the number itself or a link to the
+    ticket (".../browse/ABC-123"; for a customer portal link, its last part). None if there is none."""
+    if not isinstance(value, str):
+        return None
+    found = TICKET_RE.findall(value.strip().upper())
+    return found[-1] if found else None
 
 
 def _owned_service_projects():
@@ -137,6 +148,11 @@ def _apply_service_input(service, data):
         error = _validate_link_url(url)
         if error:
             return error
+        # The security review on the FABRIC help desk that an admin checks before approving
+        ticket = _review_ticket(data.get('review_ticket'))
+        if not ticket:
+            return ("Enter the ticket number of the security review request for this web "
+                    "service (for example ABC-123).")
         # Like every service it belongs to a service project the author owns
         access_project_ids = data.get('access_project_ids') or []
         error = _validate_projects(access_project_ids, service)
@@ -144,15 +160,17 @@ def _apply_service_input(service, data):
             return error
         _set_project(service, access_project_ids)
         # Every link is approved explicitly on the Admin page, an admin's own too
-        if not (service.auth_mode == 'link' and service.status == 'active' and service.link_url == url):
-            # New, or its web address changed: an admin has to look at it (again)
+        if not (service.auth_mode == 'link' and service.status == 'active' and service.link_url == url
+                and service.review_ticket == ticket):
+            # New, or its web address or review ticket changed: an admin has to look at it (again)
             service.status = 'pending'
             # Always written, even if it was already 'pending' when read: an admin
             # may be approving the old address at this very moment, and that
-            # approval must not carry over to the new one.
+            # approval must not carry over to the new address or ticket.
             if service.id is not None:
                 flag_modified(service, 'status')
         service.link_url = url
+        service.review_ticket = ticket
         service.node_ipv6 = None
         service.node_port = None
         service.nodes_json = None
@@ -167,6 +185,7 @@ def _apply_service_input(service, data):
             return error
         # First node / project also go in the legacy single-value columns
         service.link_url = None
+        service.review_ticket = None
         _set_project(service, access_project_ids)
         service.node_ipv6 = nodes[0]['ipv6']
         service.node_port = int(nodes[0]['port'])
@@ -281,6 +300,7 @@ def edit_service_page(service_name):
         'icon_color': service.icon_color or '#3B82F6',
         'auth_mode': service.auth_mode,
         'link_url': service.link_url or '',
+        'review_ticket': service.review_ticket or '',
         'nodes': json.loads(service.nodes_json) if service.nodes_json else [],
         'access_project_ids': projects,
         'widgets': json.loads(service.canvas_json),

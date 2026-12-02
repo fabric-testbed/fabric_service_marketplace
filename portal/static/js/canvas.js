@@ -6,7 +6,7 @@
 
 let currentWidget = null;
 
-// ── Access mode: fabric_token (app on the author's nodes) or link (a website with its own login; admins only) ──
+// ── Kind of service: fabric_token (Node Service, on the author's nodes) or link (Web Service, a website with its own login; approved by an admin) ──
 
 function getAuthMode() {
     const checked = document.querySelector('input[name="auth-mode"]:checked');
@@ -21,7 +21,7 @@ function setAuthMode(mode) {
 
 function applyAuthMode() {
     const isLink = getAuthMode() === 'link';
-    // Website links have no nodes, widget or code (they do have a service project)
+    // Web services (links) have no nodes, widget or code (they do have a service project)
     document.getElementById('link-url-section').classList.toggle('d-none', !isLink);
     for (const id of ['nodes-section', 'widget-section', 'preview-section']) {
         document.getElementById(id).classList.toggle('d-none', isLink);
@@ -403,6 +403,7 @@ function loadServiceData(data) {
     document.getElementById('svc-allow-email').checked = !!data.allow_owner_email;
     document.getElementById('svc-color').value = data.icon_color;
     document.getElementById('svc-link-url').value = data.link_url || '';
+    document.getElementById('svc-review-ticket').value = data.review_ticket || '';
 
     renderProjectChoices(data.access_project_ids);
     for (const node of data.nodes) addNodeRow(node);
@@ -534,6 +535,8 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     const authMode = getAuthMode();
     const linkInput = document.getElementById('svc-link-url');
     const linkUrl = linkInput.value.trim();
+    const ticketInput = document.getElementById('svc-review-ticket');
+    const reviewTicket = ticketInput.value.trim();
     const showError = (msg) => { errorDiv.textContent = msg; errorDiv.classList.remove('d-none'); };
 
     if (!title) { fieldError(titleInput, 'Please give your service a name.'); return; }
@@ -544,13 +547,20 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     }
 
     if (accessProjects.length === 0) {
-        fieldError(document.getElementById('svc-project'), 'Please choose the service project this service belongs to.');
+        fieldError(document.getElementById('svc-project'),
+                   MY_SERVICE_PROJECTS.length === 0
+                       ? 'You need a service project first: request one with the link above.'
+                       : 'Please choose the service project this service belongs to.');
         return;
     }
 
     let collectedWidgets = [];
     if (authMode === 'link') {
         if (!linkUrl) { fieldError(linkInput, "Please enter the service's web address."); return; }
+        if (!/[A-Za-z][A-Za-z0-9_]{1,19}-[0-9]{1,9}/.test(reviewTicket)) {
+            fieldError(ticketInput, 'Please enter the ticket number of the security review request, for example ABC-123.');
+            return;
+        }
     } else {
         const problem = nodeProblem();
         if (problem) { fieldError(problem[0], problem[1]); return; }
@@ -578,7 +588,8 @@ document.getElementById('register-btn').addEventListener('click', async () => {
                 service_name: serviceName, title, description, details, nodes,
                 allow_owner_email: document.getElementById('svc-allow-email').checked,
                 access_project_ids: accessProjects, icon_color: iconColor,
-                widgets: collectedWidgets, auth_mode: authMode, link_url: linkUrl
+                widgets: collectedWidgets, auth_mode: authMode, link_url: linkUrl,
+                review_ticket: authMode === 'link' ? reviewTicket : ''
             })
         });
         const data = await resp.json();

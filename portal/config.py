@@ -61,6 +61,19 @@ class Config:
 
     # The FABRIC portal, where users ask to join a project (<url>/projects/<uuid>)
     FABRIC_PORTAL_URL = os.environ.get('FABRIC_PORTAL_URL', 'https://portal.fabric-testbed.net').rstrip('/')
+    # Registering a service, step 1: every service needs a FABRIC service project.
+    # Users who own none ask for one with this form (FABRIC help desk).
+    SERVICE_PROJECT_REQUEST_URL = os.environ.get(
+        'PORTAL_SERVICE_PROJECT_REQUEST_URL',
+        'https://fabric-testbed.atlassian.net/servicedesk/customer/portal/2/group/11/create/41').strip()
+    # Web services need a security review: the owner files it with this form and
+    # enters the ticket number (e.g. ABC-123) on the registration form.
+    WEB_SERVICE_REVIEW_URL = os.environ.get(
+        'PORTAL_WEB_SERVICE_REVIEW_URL',
+        'https://fabric-testbed.atlassian.net/servicedesk/customer/portal/2/group/52/create/134').strip()
+    # Where admins open a review ticket: <url><ticket>. Empty = the ticket is shown without a link.
+    JIRA_TICKET_URL = os.environ.get(
+        'PORTAL_JIRA_TICKET_URL', 'https://fabric-testbed.atlassian.net/browse/').strip()
     # Where users can ask a service's owners about access: shown next to
     # "Request to join" on a service they cannot use. Empty = no such button.
     ACCESS_HELP_URL = os.environ.get('PORTAL_ACCESS_HELP_URL', 'https://learn.fabric-testbed.net/forums/forum/fabric-general-questions-and-discussion/').strip()

@@ -58,15 +58,15 @@
     </div>
 </div>
 
-<!-- Website links that project owners asked for -->
+<!-- Web services that project owners asked for -->
 {% if pending %}
 <div class="card mb-4 border-warning">
-    <div class="card-header"><strong>Website links waiting for approval</strong> ({{ pending|length }})</div>
+    <div class="card-header"><strong>Web services waiting for approval</strong> ({{ pending|length }})</div>
     <div class="card-body p-0">
         <div class="table-responsive">
             <table class="table table-sm mb-0 align-middle">
                 <thead>
-                    <tr><th>Name</th><th>Requested by</th><th>Web address</th><th>Service project</th><th>Decision</th></tr>
+                    <tr><th>Name</th><th>Requested by</th><th>Web address</th><th>Security review</th><th>Service project</th><th>Decision</th></tr>
                 </thead>
                 <tbody>
                     {% for svc in pending %}
@@ -75,9 +75,10 @@
                             <div class="small text-muted">{{ svc.description }}</div></td>
                         <td>{{ svc.owner.username }}{% if svc.owner.email %}<div class="small text-muted">{{ svc.owner.email }}</div>{% endif %}</td>
                         <td><a href="{{ svc.link_url }}" target="_blank" rel="noopener">{{ svc.link_url }}</a></td>
-                        <td><code class="small">{{ svc.access_project_id }}</code></td>
+                        <td class="text-nowrap">{% if svc.review_ticket %}{% if jira_ticket_url %}<a href="{{ jira_ticket_url }}{{ svc.review_ticket }}" target="_blank" rel="noopener">{{ svc.review_ticket }}</a>{% else %}{{ svc.review_ticket }}{% endif %}{% else %}<span class="text-danger small">none</span>{% endif %}</td>
+                        <td>{% if svc.access_project_name %}{{ svc.access_project_name }}<br>{% endif %}<code class="small">{{ svc.access_project_id }}</code></td>
                         <td class="text-nowrap">
-                            <button class="btn btn-xs btn-success review-svc" data-name="{{ svc.name }}" data-url="{{ svc.link_url }}" data-decision="approve">Approve</button>
+                            <button class="btn btn-xs btn-success review-svc" data-name="{{ svc.name }}" data-url="{{ svc.link_url }}" data-ticket="{{ svc.review_ticket or '' }}" data-decision="approve">Approve</button>
                             <button class="btn btn-xs btn-outline-danger review-svc" data-name="{{ svc.name }}" data-decision="reject">Reject</button>
                         </td>
                     </tr>
@@ -87,8 +88,9 @@
         </div>
         <div id="review-error" class="alert alert-danger d-none m-2 py-2 small"></div>
         <div class="card-footer small text-muted">
-            Open the web address and check that it is the service it claims to be before approving.
-            An approved link is listed for members of its service project.
+            Before approving, check that the security review ticket is resolved and that the web
+            address is the service it claims to be. An approved web service is listed for members of
+            its service project.
         </div>
     </div>
 </div>
@@ -116,7 +118,7 @@
                         <td><a href="/available_services/{{ svc.name }}">{{ svc.display_name }}</a></td>
                         <td>{{ svc.owner.username }}</td>
                         <td>
-                            <span class="badge bg-secondary me-1">{{ {'fabric_token': 'FABRIC nodes', 'link': 'Website link'}.get(svc.auth_mode, svc.auth_mode) }}</span>
+                            <span class="badge bg-secondary me-1">{{ {'fabric_token': 'Node Service', 'link': 'Web Service'}.get(svc.auth_mode, svc.auth_mode) }}</span>
                             {% if svc.auth_mode == 'link' %}
                                 <a href="{{ svc.link_url }}" target="_blank" rel="noopener" class="small">{{ svc.link_url }}</a>
                             {% elif svc.nodes_json %}
@@ -266,7 +268,8 @@ document.querySelectorAll('.review-svc').forEach(btn => {
         const resp = await fetch(`/admin/services/${encodeURIComponent(btn.dataset.name)}/review`, {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({decision: btn.dataset.decision, link_url: btn.dataset.url})
+            body: JSON.stringify({decision: btn.dataset.decision, link_url: btn.dataset.url,
+                                  review_ticket: btn.dataset.ticket})
         });
         if (resp.ok) { window.location.reload(); return; }
         const data = await resp.json().catch(() => ({}));

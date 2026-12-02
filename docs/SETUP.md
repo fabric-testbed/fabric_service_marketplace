@@ -223,7 +223,14 @@ Check with `curl -sI https://uis.fabric-testbed.net | head -1` on the portal.
 
 ## 3. Service authors
 
-### App on my FABRIC nodes
+Every service belongs to one FABRIC **service project** that the author owns.
+Authors who own none see a **Request a service project** button on the
+registration form, which opens the FABRIC help desk form
+(`PORTAL_SERVICE_PROJECT_REQUEST_URL`). Once the project is approved,
+**Refresh my projects** reads their projects again (no new login while the
+FABRIC sign-in is valid).
+
+### Node Service (app on my FABRIC nodes)
 
 The author fills in the registration form: the service's name (free text; the
 address of its page, e.g. `fabric-llm-service`, is filled in from it and cannot
@@ -246,7 +253,7 @@ python app.py         # the code shown after registering
   address (`10.128.…`) in the portal.
 - The gateway calls nodes with plain HTTP. An app that only answers HTTPS, or
   that wants its own API key instead of a FABRIC token, cannot be a node
-  service: register it as a website link (below).
+  service: register it as a Web Service (below).
 
 The generated app (and the reference `service_node/example_app.py`) has four
 parts:
@@ -292,19 +299,23 @@ endpoint.
 The service should explain its own use, e.g. on a page of its own or in the
 author's docs.
 
-### Website link (approved by an admin)
+### Web Service (security review, approved by an admin)
 
 For a service that already has its own public address and its own login or
-tokens. On the registration form choose **Website link**, pick the service
-project it belongs to (one you own) and enter its web address. Nothing to install.
+tokens. First request a security review on the FABRIC help desk (the form links
+to it, `PORTAL_WEB_SERVICE_REVIEW_URL`). On the registration form pick the
+service project it belongs to (one you own), choose **Web Service**, and enter
+its web address and the review's ticket number (e.g. `ABC-123`, or a link to the
+ticket). Nothing to install.
 
 The request is saved as *Waiting for approval*: it is not listed, and only its
-owner and the admins can open its page. An admin opens the web address, then
-clicks **Approve** or **Reject** under "Website links waiting for approval" on
+owner and the admins can open its page. An admin checks the review ticket (linked
+from the Admin page through `PORTAL_JIRA_TICKET_URL`) and the web address, then
+clicks **Approve** or **Reject** under "Web services waiting for approval" on
 the Admin page (make someone admin with `seed-admin` or on the Admin page).
 Once approved, members of the service project get the link; everyone else sees
-the service with "Request access". Changing the web address later sends it back
-for approval; other edits do not.
+the service with "Request access". Changing the web address or the review ticket
+later sends it back for approval; other edits do not.
 
 A link added by an admin is approved in the same way, explicitly, on the Admin
 page (an admin may approve their own), and needs a service project like any other.
@@ -402,7 +413,7 @@ then `sudo bash restart.sh`.
   service under it (they must also be a member of `PORTAL_PROJECT_ID`, or an
   admin). Ownership is read from FABRIC at sign-in, so someone newly made an
   owner logs out and signs in again.
-- A **website link** is listed only after an admin approves it.
+- A **Web Service** is listed only after an admin approves it.
 - Every service is listed. The ones a user cannot use yet are marked
   **Request access**; the service's page links to its project on the
   FABRIC portal (`FABRIC_PORTAL_URL`), where the user asks to join. After being
