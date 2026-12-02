@@ -185,7 +185,9 @@
                             {% endif %}
                         </td>
                         <td>
-                            {% if svc.status == 'pending' %}
+                            {% if svc.status == 'requested' %}
+                                <span class="badge bg-warning">Requested</span>
+                            {% elif svc.status == 'pending' %}
                                 <span class="badge bg-warning">Waiting for approval</span>
                             {% elif svc.status == 'rejected' %}
                                 <span class="badge bg-danger">Rejected</span>
@@ -196,11 +198,32 @@
                             {% endif %}
                         </td>
                         <td>{{ svc.created_at.strftime('%Y-%m-%d') if svc.created_at else '' }}</td>
-                        <td>
+                        <td class="text-nowrap">
+                            {% if svc.auth_mode == 'link' and svc.status != 'requested' %}
+                            <button class="btn btn-xs btn-outline-primary" type="button" data-bs-toggle="collapse"
+                                    data-bs-target="#change-url-{{ svc.id }}">Change web address</button>
+                            {% endif %}
                             <button class="btn btn-xs btn-outline-danger admin-delete-svc"
                                     data-name="{{ svc.name }}">Delete</button>
                         </td>
                     </tr>
+                    {% if svc.auth_mode == 'link' and svc.status != 'requested' %}
+                    <tr class="collapse" id="change-url-{{ svc.id }}">
+                        <td colspan="6" class="bg-light">
+                            <form class="change-url row g-2 p-2" data-name="{{ svc.name }}" data-current="{{ svc.link_url or '' }}">
+                                <div class="col-md-6"><label class="form-label small mb-0">New web address</label>
+                                    <input name="link_url" type="url" class="form-control form-control-sm" placeholder="https://" required></div>
+                                <div class="col-md-3"><label class="form-label small mb-0">Review ticket</label>
+                                    <input name="review_ticket" class="form-control form-control-sm" placeholder="e.g. ABC-123"></div>
+                                <div class="col-md-3 d-flex align-items-end">
+                                    <button class="btn btn-sm btn-primary" type="submit">Change it</button></div>
+                                <div class="col-12 small text-muted">Only after the address change was reviewed on the help desk
+                                    (owners ask with Request address change). It is live at once.
+                                    <span class="change-url-error text-danger"></span></div>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endif %}
                     {% endfor %}
                 </tbody>
             </table>
@@ -361,6 +384,20 @@ document.querySelectorAll('.reject-request').forEach(btn => {
         if (!confirm('Reject this web service request? It is removed and its project is free again.')) return;
         const resp = await fetch(`/admin/web_requests/${encodeURIComponent(btn.dataset.name)}/reject`, {method: 'POST'});
         if (resp.ok) window.location.reload();
+    });
+});
+
+document.querySelectorAll('form.change-url').forEach(form => {
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const body = Object.fromEntries(new FormData(form).entries());
+        body.current_link_url = form.dataset.current;   // the address shown on this page
+        const resp = await fetch(`/admin/services/${encodeURIComponent(form.dataset.name)}/link_url`, {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+        });
+        if (resp.ok) { window.location.reload(); return; }
+        const data = await resp.json().catch(() => ({}));
+        form.querySelector('.change-url-error').textContent = data.error || 'That did not work. Please reload the page.';
     });
 });
 

@@ -139,6 +139,36 @@ def reject_request(service_name):
     return jsonify({"ok": True})
 
 
+@admin_bp.route('/admin/services/<service_name>/link_url', methods=['POST'])
+@admin_required
+def change_link_url(service_name):
+    """Change a web service's web address, after the change was reviewed on the help
+    desk (owners cannot change it themselves). Applies only if the address is still the
+    one the admin was shown."""
+    from routes.registration import _validate_link_url, _review_ticket
+    service = Service.query.filter_by(name=service_name, auth_mode='link').first_or_404()
+    if service.status == 'requested':
+        return jsonify({"error": "This is a request: add the service first."}), 400
+    data = request.json or {}
+    url = (data.get('link_url') or '').strip()
+    error = _validate_link_url(url)
+    if error:
+        return jsonify({"field": "link_url", "error": error}), 400
+    shown = data.get('current_link_url') or ''
+    if url == shown:
+        return jsonify({"field": "link_url", "error": "That is already its web address."}), 400
+    values = {'link_url': url}
+    ticket = _review_ticket(data.get('review_ticket'))
+    if ticket:
+        values['review_ticket'] = ticket
+    changed = (Service.query.filter_by(id=service.id, link_url=shown)
+               .update(values, synchronize_session=False))
+    db.session.commit()
+    if not changed:
+        return jsonify({"error": "Its web address changed after you opened this page. Reload the page."}), 409
+    return jsonify({"ok": True})
+
+
 @admin_bp.route('/admin/users/<int:user_id>/toggle_active', methods=['POST'])
 @admin_required
 def toggle_user_active(user_id):

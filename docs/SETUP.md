@@ -332,7 +332,9 @@ tokens. Nothing to install.
 3. **Afterwards.** The owner edits the name, description and other details
    freely. The web address cannot be changed in the portal: **Request address
    change** opens the help desk's security review form, pre-filled with the
-   service and its current address, where the owner gives the new one.
+   service and its current address, where the owner gives the new one. Once it
+   is reviewed, an admin applies it with **Change web address** in the Services
+   list on the Admin page (with the review's ticket number).
 
 Web services from before requests that are still *Waiting for approval* are
 approved under "Web services waiting for approval", as before.

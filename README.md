@@ -82,7 +82,8 @@ help desk's security review form (or files the review itself, with a help desk
 account: `PORTAL_JIRA_USER`, `PORTAL_JIRA_API_TOKEN`). The name, web address and
 description go in the review. Once it is done an admin adds the service from the
 Admin page, owned by the requester. Its owner edits everything but the web
-address; **Request address change** opens the help desk's review form instead.
+address; **Request address change** opens the help desk's review form instead,
+and an admin applies the reviewed address on the Admin page.
 
 ## Two kinds of service
 

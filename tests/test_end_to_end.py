@@ -1908,3 +1908,28 @@ def test_a_rejected_web_service_can_be_approved_later(portal, service):
         assert 'data-name="second-chance" data-url="https://example.org/second-chance"' in page
         approve_link(admin, 'second-chance', 'https://example.org/second-chance', ticket=None)
     assert b'second-chance' in portal.test_client().get('/available_services').data
+
+
+def test_admin_changes_a_web_address_after_review(portal, service):
+    """Owners ask on the help desk; an admin then changes the address on the Admin page."""
+    from models import Service
+    owner = add_web_service(portal, 'readdressed', 'https://example.org/before')
+    change = lambda client, **body: client.post('/admin/services/readdressed/link_url', json=dict(
+        {'link_url': 'https://example.org/after', 'current_link_url': 'https://example.org/before'}, **body))
+    assert change(owner).status_code == 403
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        assert 'data-bs-target="#change-url-' in admin.get('/admin').get_data(as_text=True)
+        for bad in ('javascript:alert(1)', 'ftp://x', '', 'https://example.org/before'):
+            assert change(admin, link_url=bad).status_code == 400, bad
+        # The address shown was stale (someone changed it meanwhile): refused
+        assert change(admin, current_link_url='https://example.org/old').status_code == 409
+        assert change(admin, review_ticket='SR-9').json == {'ok': True}
+        assert admin.post('/admin/services/echo-svc/link_url', json={
+            'link_url': 'https://x.org', 'current_link_url': ''}).status_code == 404
+    with portal.app_context():
+        svc = Service.query.filter_by(name='readdressed').one()
+        assert (svc.link_url, svc.review_ticket, svc.status) == ('https://example.org/after', 'SR-9', 'active')
+    consumer = portal.test_client()
+    login(consumer, 'TestConsumer')
+    assert b'href="https://example.org/after"' in consumer.get('/available_services/readdressed').data
