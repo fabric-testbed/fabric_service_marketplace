@@ -49,8 +49,14 @@ class Service(db.Model):
     auth_mode = db.Column(db.String, nullable=False, default='fabric_token')  # see SERVICE_AUTH_MODES
     link_url = db.Column(db.String, nullable=True)       # website links only
     review_ticket = db.Column(db.String, nullable=True)  # web services: help desk ticket of the security review
+    # Web services: a new web address the owner asked for, live once an admin approves it
+    # (the current one stays live meanwhile), and the ticket of its review
+    pending_link_url = db.Column(db.String, nullable=True)
+    pending_review_ticket = db.Column(db.String, nullable=True)
     icon_color = db.Column(db.String, default='#3B82F6')
     canvas_json = db.Column(db.Text, nullable=False)  # JSON array of widgets
+    # 'active' | 'requested' (web service asked for: only a project, until an admin completes
+    # it from the security review) | 'pending' / 'rejected' (web services from before requests)
     status = db.Column(db.String, nullable=False, default='active')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow)

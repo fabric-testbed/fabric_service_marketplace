@@ -76,14 +76,14 @@ URL, TLS cert, IP allowlist and secret in one call.
 2. **Kind of service:** a **Node Service** or a **Web Service** (below).
 3. **Details:** name, description, and for node services the nodes and widget.
 
-A Web Service also needs a **security review** on the FABRIC help desk. With a
-help desk account set up (`PORTAL_JIRA_USER`, `PORTAL_JIRA_API_TOKEN`) the
-portal files it when the service is registered and shows its ticket number;
-without one, registering saves the request and opens the help desk's security
-review form (`PORTAL_WEB_SERVICE_REVIEW_URL`) in a new tab, with the service's
-name, web address and project filled in, for the author to complete and submit. It is saved as *Waiting for approval* and listed only after an
-admin has checked the ticket and the web address and approved it on the Admin
-page; this applies to admins' own web services too.
+A Web Service is **requested** in one click: the owner picks the service project
+and clicks **Request web service**, which saves the request and opens the FABRIC
+help desk's security review form (or files the review itself, with a help desk
+account: `PORTAL_JIRA_USER`, `PORTAL_JIRA_API_TOKEN`). The name, web address and
+description go in the review. Once it is done an admin adds the service from the
+Admin page, owned by the requester. Its web address changes only through
+**Request address change**, reviewed the same way; the old address stays live
+meanwhile.
 
 ## Two kinds of service
 
@@ -92,7 +92,7 @@ page; this applies to admins' own web services too.
 | Use when | The service runs on the author's slice VMs | Already a website with its own login or tokens |
 | Who checks the user | The portal (login and service project membership); optionally also the node (checks the token with FABRIC, on by default) | The portal shows the link to members of the service project only; the website does its own login |
 | Node receives | `Authorization: Bearer <user's FABRIC service token>` + `X-Fabric-User-Uuid/Name` | — (not proxied) |
-| Registered by | an owner of the service project: name, project, nodes (FABnetv6 or FABNetv4 address), widget. Listed at once | an owner of the service project: name, project, web address, review ticket. Listed after an admin approves it |
+| Registered by | an owner of the service project: name, project, nodes (FABnetv6 or FABNetv4 address), widget. Listed at once | an owner of the service project requests it (project only); an admin adds name, web address and description from the security review |
 | Author runs | the generated `app.py` (built from the form), `service_node/example_app.py`, or their own existing API (any path) | nothing |
 | Usable without the portal | Yes, from any VM on the same FABnet: `curl -H "Authorization: Bearer $FABRIC_TOKEN" http://[node]:8080/...` | Yes, it's a website |
 | Health check | `GET /health` on the node, no token needed | — |

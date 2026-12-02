@@ -1,6 +1,7 @@
 import ipaddress
 import json
 import re
+import secrets
 from datetime import datetime
 from urllib.parse import urlparse, urlencode
 
@@ -185,54 +186,23 @@ def _apply_service_input(service, data):
         return f"The text about the service can be at most {MAX_DETAILS_LENGTH} characters."
     title = title.strip()
     if auth_mode == 'link':
-        # Website link: no nodes and no widget; the website has its own login.
-        # An owner of a service project may ask for one under that project; it is
-        # listed once an admin has approved the web address. An admin's own link
-        # needs a project and that approval too.
-        url = (data.get('link_url') or '').strip()
-        error = _validate_link_url(url)
-        if error:
-            return error
-        # The security review on the FABRIC help desk that an admin checks before approving.
-        # A new one for a new web service, a new web address, or one that was rejected.
-        same_review = (service.auth_mode == 'link' and service.link_url == url
-                       and service.status != 'rejected')
-        if jira_client.enabled():
-            # Filed by the portal (_file_review_ticket) once the form is valid
-            if same_review and service.review_ticket:
-                ticket = service.review_ticket
-            else:
-                ticket = None
-                service.needs_review_ticket = True
-        else:
-            # The owner files it: the help desk form opens once the service is saved
-            # (review_form_url). A ticket number is optional; an admin may add it.
-            ticket = (_review_ticket(data.get('review_ticket'))
-                      or (service.review_ticket if same_review else None))
-            if not same_review:
-                service.needs_review_form = True
-        # Like every service it belongs to a service project the author owns
+        # Web services are asked for with request_web_service and added by an admin
+        # from the security review. Their owner then edits the descriptive fields;
+        # the web address only changes through a review (request_address_change).
+        if service.id is None or service.auth_mode != 'link':
+            return ("A web service is requested, not registered: choose Web Service and "
+                    "click Request web service.")
+        if service.status == 'requested':
+            return "This web service is waiting for its security review; an admin adds its details."
+        url = data.get('link_url')
+        if url is not None and url.strip() != (service.link_url or ''):
+            return ("The web address changes only after a security review: use Request address "
+                    "change.")
         access_project_ids = data.get('access_project_ids') or []
         error = _validate_projects(access_project_ids, service)
         if error:
             return error
         _set_project(service, access_project_ids)
-        # Every link is approved explicitly on the Admin page, an admin's own too
-        if not (service.auth_mode == 'link' and service.status == 'active' and service.link_url == url
-                and service.review_ticket == ticket):
-            # New, or its web address or review ticket changed: an admin has to look at it (again)
-            service.status = 'pending'
-            # Always written, even if it was already 'pending' when read: an admin
-            # may be approving the old address at this very moment, and that
-            # approval must not carry over to the new address or ticket.
-            if service.id is not None:
-                flag_modified(service, 'status')
-        service.link_url = url
-        service.review_ticket = ticket
-        service.node_ipv6 = None
-        service.node_port = None
-        service.nodes_json = None
-        service.canvas_json = '[]'
     else:
         nodes = data.get('nodes', [])
         widgets = data.get('widgets', [])
@@ -275,54 +245,138 @@ def _commit_service():
         return False
 
 
-def _file_review_ticket(service):
-    """File the security review of a web service on the FABRIC help desk, if the portal
-    files them and this one needs a new one. Returns an error message or None."""
-    if not getattr(service, 'needs_review_ticket', False):
-        return None
-    user = session['portal_user']
-    project = service.access_project_name or service.access_project_id
+def _review_text(service):
+    """(summary, description) of the security review a web service needs now: for a
+    request, or for a change of web address. None if it needs none."""
     base = request.host_url.rstrip('/')
-    description = "\n".join([
-        "Security review of a Web Service registered on the FABRIC Service Marketplace.",
-        "",
-        f"Service: {service.display_name} ({base}/available_services/{service.name})",
-        f"Web address: {service.link_url}",
-        f"Service project: {project} ({service.access_project_id})",
-        f"Registered by: {user.get('name')} <{user.get('email') or 'no email'}> (FABRIC {user.get('uuid')})",
-        f"Description: {service.description or '-'}",
-        "",
-        service.details or "",
-        "",
-        f"Approve or reject it on the Marketplace's Admin page: {base}/admin",
-    ]).strip()
-    ticket, error = jira_client.create_review_request(
-        f"Security review: {service.display_name} (FABRIC Service Marketplace web service)",
-        description, on_behalf_of=user.get('email'))
-    if error:
-        return error
-    service.review_ticket = ticket
+    project = f"{service.access_project_name or 'service project'} ({service.access_project_id})"
+    owner = service.owner
+    requester = f"{owner.username} <{owner.email or 'no email'}> (FABRIC {owner.fabric_uuid})" if owner else '-'
+    if service.status == 'requested':
+        return (f"Web service request: {service.access_project_name or service.access_project_id}",
+                "\n".join([
+                    "Request for a Web Service on the FABRIC Service Marketplace.",
+                    f"Service project: {project}",
+                    f"Requested by: {requester}",
+                    f"Request: {service.name}",
+                    "",
+                    "Please give the service's name, web address and a short description.",
+                    f"Admins add it to the Marketplace once reviewed: {base}/admin",
+                ]))
+    if service.pending_link_url:
+        return (f"Web address change: {service.display_name}",
+                "\n".join([
+                    f"Change of web address of the Web Service {service.display_name} on the "
+                    "FABRIC Service Marketplace.",
+                    f"Current address: {service.link_url}",
+                    f"New address: {service.pending_link_url}",
+                    f"Service project: {project}",
+                    f"Requested by: {requester}",
+                    f"Marketplace page: {base}/available_services/{service.name}",
+                    f"Admins approve it once reviewed: {base}/admin",
+                ]))
+    if service.status == 'pending' and service.auth_mode == 'link':
+        return (f"Security review: {service.display_name}",
+                "\n".join([
+                    f"Service: {service.display_name}",
+                    f"Web address: {service.link_url}",
+                    f"Service project: {project}",
+                    f"Marketplace page: {base}/available_services/{service.name}",
+                ]))
     return None
 
 
+def _file_review(service):
+    """With a help desk account set up: file the review the service needs now.
+    Returns (ticket or None, error or None)."""
+    if not jira_client.enabled():
+        return None, None
+    summary, description = _review_text(service)
+    owner = service.owner or User.query.get(service.owner_id)
+    return jira_client.create_review_request(summary, description,
+                                             on_behalf_of=owner.email if owner else None)
+
+
 def review_form_url(service):
-    """The help desk's security review form for a web service waiting for approval
-    (when the owner files the review), with what the portal knows filled in."""
+    """The help desk's security review form for the review a web service needs now
+    (a request, or a change of web address), with what the portal knows in its
+    address for pre-filling. None when it needs none or the portal files reviews."""
     form = current_app.config['WEB_SERVICE_REVIEW_URL']
-    if (not form or service.auth_mode != 'link' or service.status != 'pending'
-            or jira_client.enabled()):
+    text = _review_text(service) if form and service.auth_mode == 'link' else None
+    if not text or jira_client.enabled():
         return None
-    base = request.host_url.rstrip('/')
-    project = service.access_project_name or service.access_project_id
-    description = "\n".join([
-        f"Service: {service.display_name}",
-        f"Web address: {service.link_url}",
-        f"Service project: {project} ({service.access_project_id})",
-        f"Marketplace page: {base}/available_services/{service.name}",
-    ])
-    query = urlencode({"summary": f"Security review: {service.display_name}",
-                       "description": description})
+    query = urlencode({"summary": text[0], "description": text[1]})
     return f"{form}{'&' if '?' in form else '?'}{query}"
+
+
+def _request_name():
+    """The address of a web service request until an admin gives it its own."""
+    while True:
+        name = f"web-request-{secrets.token_hex(4)}"
+        if not Service.query.filter_by(name=name).first():
+            return name
+
+
+@registration_bp.route('/api/request_web_service', methods=['POST'])
+@author_api
+def request_web_service():
+    """
+    Ask for a web service under a service project: one click. Saves the request
+    (which takes the project) and returns the security review form to open, or
+    files the review when the portal has a help desk account. The name, web address
+    and description go in the review; an admin adds them (admin.complete_request).
+    """
+    data = request.json or {}
+    service = Service(name=_request_name(), owner_id=session['portal_user']['id'],
+                      auth_mode='link', status='requested', canvas_json='[]', description='')
+    access_project_ids = data.get('access_project_ids') or []
+    error = _validate_projects(access_project_ids, service)
+    if error:
+        return jsonify({"error": error}), 400
+    _set_project(service, access_project_ids)
+    service.title = f"Web service request ({service.access_project_name or 'service project'})"
+    service.owner = User.query.get(service.owner_id)
+    ticket, error = _file_review(service)
+    if error:
+        db.session.rollback()   # setting the owner may have added it to the session
+        return jsonify({"error": error}), 502
+    service.review_ticket = ticket
+    db.session.add(service)
+    if not _commit_service():
+        return jsonify({"error": PROJECT_TAKEN}), 409
+    return jsonify({"name": service.name, "status": service.status, "review_ticket": ticket,
+                    "review_form_url": review_form_url(service),
+                    "url": url_for('registration.register_success', service_name=service.name)}), 201
+
+
+@registration_bp.route('/api/services/<service_name>/address_change', methods=['POST'])
+@author_api
+def request_address_change(service_name):
+    """The owner asks to move a web service to a new web address: saved as pending
+    (the current address stays live) and reviewed like a new web service."""
+    service = Service.query.filter_by(name=service_name).first_or_404()
+    if service.owner_id != session['portal_user']['id']:
+        return jsonify({"error": "You don't own this service."}), 403
+    if service.auth_mode != 'link' or service.status == 'requested':
+        return jsonify({"error": "Only a web service that has been added can change its address."}), 400
+    url = ((request.json or {}).get('link_url') or '').strip()
+    error = _validate_link_url(url)
+    if error:
+        return jsonify({"field": "link_url", "error": error}), 400
+    if url == service.link_url:
+        return jsonify({"field": "link_url", "error": "That is already its web address."}), 400
+    service.pending_link_url = url
+    # Always written: an admin may be deciding on an earlier new address right now
+    flag_modified(service, 'pending_link_url')
+    ticket, error = _file_review(service)
+    if error:
+        db.session.rollback()
+        return jsonify({"error": error}), 502
+    service.pending_review_ticket = ticket
+    flag_modified(service, 'pending_review_ticket')
+    db.session.commit()
+    return jsonify({"pending_link_url": url, "review_ticket": ticket,
+                    "review_form_url": review_form_url(service)}), 200
 
 
 @registration_bp.app_context_processor
@@ -381,10 +435,6 @@ def register_service():
     error = _apply_service_input(service, data)
     if error:
         return jsonify({"error": error}), 400
-    error = _file_review_ticket(service)
-    if error:
-        return jsonify({"error": error}), 502
-
     db.session.add(service)
     if not _commit_service():
         return jsonify({"error": PROJECT_TAKEN}), 409
@@ -393,8 +443,6 @@ def register_service():
         "status": service.status,
         "message": "Service registered successfully.",
         "url": f"/available_services/{service_name}",
-        "review_ticket": service.review_ticket,
-        "review_form_url": review_form_url(service) if getattr(service, 'needs_review_form', False) else None,
         "flask_template": _template_for(service)
     }), 201
 
@@ -441,6 +489,7 @@ def edit_service_page(service_name):
         'auth_mode': service.auth_mode,
         'link_url': service.link_url or '',
         'status': service.status,
+        'pending_link_url': service.pending_link_url or '',
         'review_ticket': service.review_ticket or '',
         'nodes': json.loads(service.nodes_json) if service.nodes_json else [],
         'access_project_ids': projects,
@@ -468,17 +517,11 @@ def update_service():
     if error:
         db.session.rollback()
         return jsonify({"error": error}), 400
-    error = _file_review_ticket(service)
-    if error:
-        db.session.rollback()
-        return jsonify({"error": error}), 502
     service.updated_at = datetime.utcnow()
     if not _commit_service():
         return jsonify({"error": PROJECT_TAKEN}), 409
 
     return jsonify({"message": "Service updated.", "status": service.status,
-                    "review_form_url": (review_form_url(service)
-                                        if getattr(service, 'needs_review_form', False) else None),
                     "url": f"/available_services/{service_name}"}), 200
 
 

@@ -379,12 +379,10 @@ def test_gateway_down_means_inactive(portal, service):
 
 
 def test_website_links_have_no_status(portal):
-    client = portal.test_client()
-    with as_admin(portal, client, 'TestAuthor'):
-        client.post('/api/register_service', json={
-            'service_name': 'link-no-status', 'auth_mode': 'link', 'review_ticket': 'SR-1', 'access_project_ids': [CONSUMER_PROJECT], 'link_url': 'https://example.org'})
-    page = client.get('/available_services/link-no-status').data
-    assert ACTIVE not in page and INACTIVE not in page
+    add_web_service(portal, 'link-no-status', 'https://example.org')
+    page = portal.test_client().get('/available_services/link-no-status')
+    assert page.status_code == 200
+    assert ACTIVE not in page.data and INACTIVE not in page.data
 
 
 def test_background_check_runs_every_interval(portal, service):
@@ -626,149 +624,194 @@ def as_admin(portal, client, user_name):
 
 
 def approve_link(admin_client, name, url, ticket='SR-1'):
-    """As an admin: approve a website link, as on the Admin page."""
+    """As an admin: approve a web service from before requests ('pending'), as on the Admin page."""
     resp = admin_client.post(f'/admin/services/{name}/review',
                              json={'decision': 'approve', 'link_url': url, 'review_ticket': ticket})
     assert resp.status_code == 200, resp.json
 
 
-def test_owner_asks_for_a_link_and_an_admin_approves_it(portal, service):
-    owner = portal.test_client()
-    login(owner, 'TestAuthor')
-    link = {'service_name': 'asked-link', 'title': 'Asked Link', 'auth_mode': 'link', 'review_ticket': 'SR-1',
-            'link_url': 'https://example.org/asked', 'access_project_ids': [CONSUMER_PROJECT]}
+def request_web_service(client, project=CONSUMER_PROJECT):
+    """As a project owner: ask for a web service (one click on the form)."""
+    resp = client.post('/api/request_web_service', json={'access_project_ids': [project]})
+    assert resp.status_code == 201, resp.json
+    return resp.json
 
-    # Needs a service project the author owns
-    resp = owner.post('/api/register_service', json=dict(link, access_project_ids=[]))
-    assert resp.status_code == 400
-    member = portal.test_client()
-    login(member, 'TestMemberAuthor')
-    assert member.post('/api/register_service', json=link).status_code == 403
 
-    # No ticket needed: the request is saved and the help desk's security review form
-    # opens, with what the portal knows filled in
-    from urllib.parse import parse_qs, urlparse
-    resp = owner.post('/api/register_service', json=dict(link, service_name='no-ticket-link', review_ticket=None))
-    assert resp.status_code == 201 and resp.json['status'] == 'pending', resp.json
-    form = resp.json['review_form_url']
-    assert form.startswith(portal.config['WEB_SERVICE_REVIEW_URL'] + '?')
-    query = parse_qs(urlparse(form).query)
-    assert query['summary'] == ['Security review: Asked Link']
-    assert 'https://example.org/asked' in query['description'][0]
-    assert '/available_services/no-ticket-link' in query['description'][0]
-    page = owner.get('/register_service/success/no-ticket-link').get_data(as_text=True)
-    assert 'open the security review form' in page
-    # Other edits do not ask for a new review; a new web address does
-    resp = owner.post('/api/update_service', json=dict(link, service_name='no-ticket-link', description='x'))
-    assert resp.json['review_form_url'] is None
-    resp = owner.post('/api/update_service', json=dict(link, service_name='no-ticket-link',
-                                                       link_url='https://example.org/new'))
-    assert resp.json['review_form_url'] and resp.json['status'] == 'pending'
-    # My Services links to the form while it waits
-    assert 'Security review form' in owner.get('/my_services').get_data(as_text=True)
-    # Asking again after a rejection, same web address: a new review, the form opens again
+def add_web_service(portal, name, url, owner='TestAuthor', project=CONSUMER_PROJECT, **details):
+    """The whole flow: the owner requests a web service, an admin adds it from the
+    review. Returns the owner's logged-in client."""
+    owner_client = portal.test_client()
+    login(owner_client, owner)
+    asked = request_web_service(owner_client, project)
     admin = portal.test_client()
     with as_admin(portal, admin, 'TestOutsider'):
-        assert admin.post('/admin/services/no-ticket-link/review', json={'decision': 'reject'}).status_code == 200
-    assert 'Security review form' not in owner.get('/my_services').get_data(as_text=True).split('no-ticket-link')[1][:600]
-    assert '"status": "rejected"' in owner.get('/edit_service/no-ticket-link').get_data(as_text=True)
-    resp = owner.post('/api/update_service', json=dict(link, service_name='no-ticket-link',
-                                                       link_url='https://example.org/new'))
-    assert resp.json['review_form_url'] and resp.json['status'] == 'pending'
+        resp = admin.post(f"/admin/web_requests/{asked['name']}/complete",
+                          json=dict({'service_name': name, 'title': name, 'link_url': url}, **details))
+        assert resp.status_code == 200, resp.json
+    return owner_client
 
-    # The request is saved, waiting for approval
-    resp = owner.post('/api/register_service', json=link)
-    assert resp.status_code == 201 and resp.json['status'] == 'pending', resp.json
-    assert b'Request sent for approval' in owner.get('/register_service/success/asked-link').data
-    assert b'Waiting for approval' in owner.get('/my_services').data
 
-    # Not listed, and its page is hidden from everyone but the owner and admins
+def test_web_service_is_requested_and_added_by_an_admin(portal, service):
+    from urllib.parse import parse_qs, urlparse
+    from models import Service
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+
+    # The form: choosing Web Service needs only the project and one click
+    page = owner.get('/register_service').get_data(as_text=True)
+    assert 'id="review-form-note"' in page and 'id="svc-link-url"' not in page
+    # A web service cannot be registered directly any more
+    resp = owner.post('/api/register_service', json={
+        'service_name': 'direct-link', 'auth_mode': 'link', 'link_url': 'https://example.org/direct',
+        'access_project_ids': [CONSUMER_PROJECT]})
+    assert resp.status_code == 400 and 'requested' in resp.json['error']
+    # A request needs a service project the requester owns
+    assert owner.post('/api/request_web_service', json={'access_project_ids': []}).status_code == 400
+    member = portal.test_client()
+    login(member, 'TestMemberAuthor')
+    assert member.post('/api/request_web_service', json={'access_project_ids': [CONSUMER_PROJECT]}).status_code == 403
+
+    # One click: the request is saved and the review form opens, with the project filled in
+    asked = request_web_service(owner)
+    name = asked['name']
+    assert asked['status'] == 'requested' and asked['review_ticket'] is None
+    form = asked['review_form_url']
+    assert form.startswith(portal.config['WEB_SERVICE_REVIEW_URL'] + '?')
+    query = parse_qs(urlparse(form).query)
+    assert query['summary'] == ['Web service request: Service - Echo']
+    assert name in query['description'][0] and 'author@example.org' in query['description'][0]
+    page = owner.get(asked['url']).get_data(as_text=True)
+    assert 'Web service requested' in page and 'open the security review form' in page
+    mine = owner.get('/my_services').get_data(as_text=True)
+    assert 'Requested' in mine and 'Security review form' in mine and 'Withdraw' in mine
+
+    # Not listed, its page hidden from others, and nothing for its owner to edit yet
     consumer = portal.test_client()
     login(consumer, 'TestConsumer')
-    for client in (consumer, portal.test_client()):
-        assert b'asked-link' not in client.get('/available_services').data
-        assert client.get('/available_services/asked-link').status_code == 404
-    assert owner.get('/available_services/asked-link').status_code == 200
+    assert name not in consumer.get('/available_services').get_data(as_text=True)
+    assert consumer.get(f'/available_services/{name}').status_code == 404
+    resp = owner.post('/api/update_service', json={'service_name': name, 'auth_mode': 'link',
+                                                   'access_project_ids': [CONSUMER_PROJECT]})
+    assert resp.status_code == 400
 
-    # Only admins can decide
-    assert owner.post('/admin/services/asked-link/review', json={'decision': 'approve', 'link_url': 'https://example.org/asked'}).status_code == 403
+    # Only admins add it, with the details from the review
+    details = {'service_name': 'asked-link', 'title': 'Asked Link', 'link_url': 'https://example.org/asked',
+               'description': 'A web service', 'review_ticket': 'https://x.atlassian.net/browse/abc-42'}
+    assert owner.post(f'/admin/web_requests/{name}/complete', json=details).status_code == 403
     admin = portal.test_client()
     with as_admin(portal, admin, 'TestOutsider'):
         page = admin.get('/admin').get_data(as_text=True)
-        assert 'Web services waiting for approval' in page and 'SR-1' in page and 'https://example.org/asked' in page
-        assert admin.get('/available_services/asked-link').status_code == 200
-        assert admin.post('/admin/services/asked-link/review', json={'decision': 'maybe'}).status_code == 400
-        # Approval is for the address the admin was shown: not for one changed since, or none
-        for seen in ({}, {'link_url': 'https://example.org/something-else', 'review_ticket': 'SR-1'},
-                     {'link_url': 'https://example.org/asked'},
-                     {'link_url': 'https://example.org/asked', 'review_ticket': 'SR-2'}):
-            resp = admin.post('/admin/services/asked-link/review', json=dict(seen, decision='approve'))
-            assert resp.status_code == 409, resp.json
-        resp = admin.post('/admin/services/asked-link/review',
-                          json={'decision': 'approve', 'link_url': 'https://example.org/asked', 'review_ticket': 'SR-1'})
-        assert resp.json == {'ok': True, 'status': 'active'}
-        # Node services are not reviewed
-        assert admin.post('/admin/services/echo-svc/review', json={'decision': 'reject'}).status_code == 400
-        # No longer among the links waiting (other tests may have left theirs there)
-        assert 'data-name="asked-link" data-url' not in admin.get('/admin').get_data(as_text=True)
+        assert 'Web service requests' in page and name in page
+        for bad in ({'service_name': 'Bad Name'}, {'link_url': 'javascript:alert(1)'}, {'title': ''},
+                    {'service_name': 'admin'}):
+            resp = admin.post(f'/admin/web_requests/{name}/complete', json=dict(details, **bad))
+            assert resp.status_code == 400, (bad, resp.json)
+        resp = admin.post(f'/admin/web_requests/{name}/complete', json=dict(details, service_name='echo-svc'))
+        assert resp.status_code == 409
+        resp = admin.post(f'/admin/web_requests/{name}/complete', json=details)
+        assert resp.status_code == 200, resp.json
+        # Done once: it is no longer a request
+        assert admin.post(f'/admin/web_requests/{name}/complete', json=details).status_code == 404
+        assert name not in admin.get('/admin').get_data(as_text=True)   # no longer among the requests
 
-    # Approved: members of the project get the link, others are shown how to ask
+    # Listed at once, owned by the requester; members get the link, others how to ask
+    with portal.app_context():
+        svc = Service.query.filter_by(name='asked-link').one()
+        assert (svc.status, svc.owner.username, svc.review_ticket) == ('active', 'TestAuthor', 'ABC-42')
     assert b'href="https://example.org/asked"' in consumer.get('/available_services/asked-link').data
     outsider = portal.test_client()
     login(outsider, 'TestOutsider')
     page = outsider.get('/available_services/asked-link')
     assert page.status_code == 200 and b'href="https://example.org/asked"' not in page.data
     assert b'Request access' in page.data
-    assert b'Request access' in outsider.get('/available_services').data
 
-    # Editing the description keeps it approved (the same ticket, typed as a link, too);
-    # a new review ticket or web address needs approval again
-    resp = owner.post('/api/update_service', json=dict(link, description='new words'))
-    assert resp.json['status'] == 'active'
-    resp = owner.post('/api/update_service', json=dict(link, review_ticket='https://x.atlassian.net/browse/sr-1'))
-    assert resp.json['status'] == 'active'
-    resp = owner.post('/api/update_service', json=dict(link, review_ticket='SR-2'))
-    assert resp.json['status'] == 'pending'
+    # The owner edits the details freely; the web address does not change by editing
+    body = {'service_name': 'asked-link', 'title': 'Asked Link', 'auth_mode': 'link',
+            'link_url': 'https://example.org/asked', 'access_project_ids': [CONSUMER_PROJECT]}
+    resp = owner.post('/api/update_service', json=dict(body, description='new words'))
+    assert resp.status_code == 200 and resp.json['status'] == 'active'
+    resp = owner.post('/api/update_service', json=dict(body, link_url='https://elsewhere.example.org'))
+    assert resp.status_code == 400 and 'Request address change' in resp.json['error']
+    page = owner.get('/edit_service/asked-link').get_data(as_text=True)
+    assert 'id="address-change-btn"' in page and 'readonly' in page
+    assert b'href="https://example.org/asked"' in consumer.get('/available_services/asked-link').data
+
+
+def test_web_service_request_can_be_rejected_or_withdrawn(portal):
+    from models import Service
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    rejected = request_web_service(owner)['name']
+    withdrawn = request_web_service(owner)['name']
+    admin = portal.test_client()
     with as_admin(portal, admin, 'TestOutsider'):
-        assert admin.post('/admin/services/asked-link/review', json={
-            'decision': 'approve', 'link_url': 'https://example.org/asked', 'review_ticket': 'SR-1'}).status_code == 409
-        approve_link(admin, 'asked-link', 'https://example.org/asked', ticket='SR-2')
-    resp = owner.post('/api/update_service', json=dict(link, review_ticket='SR-2', description='more'))
-    assert resp.json['status'] == 'active'
-    link['review_ticket'] = 'SR-2'
-    resp = owner.post('/api/update_service', json=dict(link, link_url='https://example.org/other'))
-    assert resp.json['status'] == 'pending'
-    assert consumer.get('/available_services/asked-link').status_code == 404
+        assert admin.post(f'/admin/web_requests/{rejected}/reject').json == {'ok': True}
+    assert owner.post(f'/admin/web_requests/{withdrawn}/reject').status_code == 403
+    assert owner.delete(f'/api/services/{withdrawn}').status_code == 200
+    with portal.app_context():
+        assert Service.query.filter(Service.name.in_([rejected, withdrawn])).count() == 0
+    assert rejected not in owner.get('/my_services').get_data(as_text=True)
 
-    # Rejected: stays hidden, and the owner is told
+
+def test_web_address_changes_only_after_a_review(portal, service):
+    from urllib.parse import parse_qs, urlparse
+    from models import Service
+    owner = add_web_service(portal, 'moving-link', 'https://example.org/old', title='Moving Link')
+    consumer = portal.test_client()
+    login(consumer, 'TestConsumer')
+
+    def ask(url, client=owner):
+        return client.post('/api/services/moving-link/address_change', json={'link_url': url})
+
+    # Refused: not a web address, the same one, someone else's service, a node service
+    for url in ('javascript:alert(1)', 'ftp://example.org', '', 'https://example.org/old'):
+        assert ask(url).status_code == 400, url
+    assert ask('https://example.org/new', client=consumer).status_code == 403
+    resp = owner.post('/api/services/echo-svc/address_change', json={'link_url': 'https://example.org/n'})
+    assert resp.status_code in (400, 403)
+
+    # Asked for: the review form opens; the old address stays live meanwhile
+    resp = ask('https://example.org/new')
+    assert resp.status_code == 200, resp.json
+    query = parse_qs(urlparse(resp.json['review_form_url']).query)
+    assert query['summary'] == ['Web address change: Moving Link']
+    assert 'https://example.org/old' in query['description'][0] and 'https://example.org/new' in query['description'][0]
+    assert b'href="https://example.org/old"' in consumer.get('/available_services/moving-link').data
+    assert 'New address waiting for review: https://example.org/new' in owner.get('/my_services').get_data(as_text=True)
+
+    admin = portal.test_client()
     with as_admin(portal, admin, 'TestOutsider'):
-        assert admin.post('/admin/services/asked-link/review', json={'decision': 'reject'}).json['status'] == 'rejected'
-    assert consumer.get('/available_services/asked-link').status_code == 404
-    assert b'Rejected' in owner.get('/my_services').data
+        assert 'Web address changes' in admin.get('/admin').get_data(as_text=True)
+        decide = lambda decision, url: admin.post('/admin/services/moving-link/address_change',
+                                                  json={'decision': decision, 'link_url': url})
+        assert decide('maybe', 'https://example.org/new').status_code == 400
+        # The owner asks for another address while the admin looks at the first: the
+        # decision is about the address shown, so it no longer applies
+        assert ask('https://example.org/newer').status_code == 200
+        assert decide('approve', 'https://example.org/new').status_code == 409
+        assert decide('approve', 'https://example.org/newer').status_code == 200
+    assert b'href="https://example.org/newer"' in consumer.get('/available_services/moving-link').data
 
-    # Everyone who may register sees the choice on the form
-    assert b'id="mode-link"' in owner.get('/register_service').data
+    # Rejected: the live address stays
+    assert ask('https://example.org/bad').status_code == 200
+    with as_admin(portal, admin, 'TestOutsider'):
+        assert admin.post('/admin/services/moving-link/address_change',
+                          json={'decision': 'reject', 'link_url': 'https://example.org/bad'}).status_code == 200
+    with portal.app_context():
+        svc = Service.query.filter_by(name='moving-link').one()
+        assert (svc.link_url, svc.pending_link_url, svc.status) == ('https://example.org/newer', None, 'active')
 
 
 def test_link_service(portal):
-    client = portal.test_client()
+    _check_link_service(portal)
+
+
+def _check_link_service(portal):
+    client = add_web_service(portal, 'link-svc', 'https://example.org/my-service', description='hosted elsewhere')
+
+    # A request without a service project is refused, for admins too
     with as_admin(portal, client, 'TestAuthor'):
-        _check_link_service(portal, client)
-
-
-def _check_link_service(portal, client):
-    resp = client.post('/api/register_service', json={
-        'service_name': 'link-svc', 'auth_mode': 'link', 'review_ticket': 'SR-1', 'access_project_ids': [CONSUMER_PROJECT],
-        'link_url': 'https://example.org/my-service', 'description': 'hosted elsewhere'})
-    assert resp.status_code == 201, resp.json
-    assert resp.json['flask_template'] is None
-    assert resp.json['status'] == 'pending'  # approval is explicit, for admins too
-    approve_link(client, 'link-svc', 'https://example.org/my-service')
-
-    # A link without a service project is refused, for admins too
-    resp = client.post('/api/register_service', json={
-        'service_name': 'link-no-project', 'auth_mode': 'link', 'review_ticket': 'SR-1', 'link_url': 'https://example.org/x'})
-    assert resp.status_code == 400
+        assert client.post('/api/request_web_service', json={'access_project_ids': []}).status_code == 400
 
     # Listed for everyone; the link itself is for members of its service project
     anonymous = portal.test_client()
@@ -781,35 +824,43 @@ def _check_link_service(portal, client):
     login(anonymous, 'TestConsumer')
     assert b'href="https://example.org/my-service"' in anonymous.get('/available_services/link-svc').data
     assert anonymous.get('/available_services/link-svc/proxy/w1').status_code in (400, 401)
+    login(client, 'TestAuthor')
     assert b'Nothing to install' in client.get('/register_service/success/link-svc').data
 
 
-@pytest.mark.parametrize('url', ['javascript:alert(1)', 'ftp://example.org', 'example.org', ''])
+@pytest.mark.parametrize('url', ['javascript:alert(1)', 'ftp://example.org', 'example.org', '',
+                                 'data:text/html,hi', ' javascript:alert(1)'])
 def test_link_rejects_bad_urls(portal, url):
-    client = portal.test_client()
-    with as_admin(portal, client, 'TestAuthor'):
-        resp = client.post('/api/register_service', json={
-            'service_name': 'link-bad', 'auth_mode': 'link', 'review_ticket': 'SR-1', 'access_project_ids': [CONSUMER_PROJECT], 'link_url': url})
-        assert resp.status_code == 400
-        assert 'Only admins' not in resp.json['error']
+    """Neither the admin adding a web service nor an address change accepts a non-web address."""
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    asked = request_web_service(owner)['name']
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        resp = admin.post(f'/admin/web_requests/{asked}/complete',
+                          json={'service_name': 'link-bad', 'title': 'Bad', 'link_url': url})
+        assert resp.status_code == 400 and resp.json['field'] == 'link_url'
+        assert admin.post(f'/admin/web_requests/{asked}/reject').status_code == 200
 
 
 def test_switch_mode_on_edit(portal):
+    """A node service cannot become a web service by editing: web services are requested."""
     client = portal.test_client()
     _register(portal, 'switcher', 'GET', 8080)
     with as_admin(portal, client, 'TestAuthor'):
         resp = client.post('/api/update_service', json={
-            'service_name': 'switcher', 'auth_mode': 'link', 'review_ticket': 'SR-1', 'access_project_ids': [CONSUMER_PROJECT], 'link_url': 'https://example.org'})
-    assert resp.status_code == 200, resp.json
-    assert b'href="https://example.org"' in client.get('/available_services/switcher').data
-    assert client.get('/edit_service/switcher').status_code == 200
+            'service_name': 'switcher', 'auth_mode': 'link', 'access_project_ids': [CONSUMER_PROJECT],
+            'link_url': 'https://example.org'})
+        assert resp.status_code == 400 and 'requested' in resp.json['error']
+        page = client.get('/edit_service/switcher').get_data(as_text=True)
+        assert 'id="mode-link" value="link" disabled' in page
 
     # A failed update leaves the service unchanged (the API-key mode no longer exists)
     resp = client.post('/api/update_service', json={'service_name': 'switcher', 'auth_mode': 'api_key'})
     assert resp.status_code == 400
     from models import Service
     with portal.app_context():
-        assert Service.query.filter_by(name='switcher').first().auth_mode == 'link'
+        assert Service.query.filter_by(name='switcher').first().auth_mode == 'fabric_token'
 
 
 # ── Existing databases get the new columns ──
@@ -1199,12 +1250,14 @@ def test_service_list_greys_out_services_the_user_cannot_use(portal, service):
 
 def test_approved_website_links_are_listed_for_everyone(portal):
     client = portal.test_client()
-    with as_admin(portal, client, 'TestAuthor'):
-        client.post('/api/register_service', json={
-            'service_name': 'link-for-all', 'auth_mode': 'link', 'review_ticket': 'SR-1', 'access_project_ids': [CONSUMER_PROJECT], 'link_url': 'https://example.org'})
-        # An admin's own link waits for approval too
-        assert b'link-for-all' not in portal.test_client().get('/available_services').data
-        approve_link(client, 'link-for-all', 'https://example.org')
+    login(client, 'TestAuthor')
+    asked = request_web_service(client)['name']
+    # Not listed while it is a request
+    assert asked not in portal.test_client().get('/available_services').get_data(as_text=True)
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        assert admin.post(f'/admin/web_requests/{asked}/complete', json={
+            'service_name': 'link-for-all', 'title': 'Link for all', 'link_url': 'https://example.org'}).status_code == 200
     assert b'href="/available_services/link-for-all"' in portal.test_client().get('/available_services').data
 
 
@@ -1432,32 +1485,25 @@ def test_nodes_may_be_on_fabnetv6_or_fabnetv4(portal, service):
         portal.config['SERVICE_NODE_NETWORK'] = before
 
 
-def test_approval_does_not_carry_over_to_an_address_changed_at_the_same_time(portal, service):
-    """The owner's edit read the service while it was pending; the admin approves the
-    old address before the edit is saved. The saved service must be pending again."""
+def test_older_pending_web_services_are_still_approved_explicitly(portal, service):
+    """Web services from before requests may still be waiting ('pending'): an admin
+    approves the address and ticket shown, and their owner cannot change the address."""
     from models import Service, db
-    owner = portal.test_client()
-    login(owner, 'TestAuthor')
-    link = {'service_name': 'raced-link', 'auth_mode': 'link', 'review_ticket': 'SR-1',
-            'link_url': 'https://example.org/first', 'access_project_ids': [CONSUMER_PROJECT]}
-    assert owner.post('/api/register_service', json=link).status_code == 201
-
+    owner = add_web_service(portal, 'older-link', 'https://example.org/first')
     with portal.app_context():
-        # The owner's edit, up to the point of saving
-        svc = Service.query.filter_by(name='raced-link').first()
-        assert svc.status == 'pending'
-        svc.link_url = 'https://example.org/second'
-        svc.status = 'pending'
-        from sqlalchemy.orm.attributes import flag_modified
-        flag_modified(svc, 'status')
-        # Meanwhile the admin approves the first address (another connection)
-        with db.engine.begin() as conn:
-            conn.execute(db.text("UPDATE services SET status = 'active' "
-                                 "WHERE name = 'raced-link' AND link_url = 'https://example.org/first'"))
+        svc = Service.query.filter_by(name='older-link').one()
+        svc.status, svc.review_ticket = 'pending', 'SR-1'
         db.session.commit()
-        db.session.expire_all()
-        svc = Service.query.filter_by(name='raced-link').first()
-        assert (svc.link_url, svc.status) == ('https://example.org/second', 'pending')
+    resp = owner.post('/api/update_service', json={
+        'service_name': 'older-link', 'auth_mode': 'link', 'link_url': 'https://example.org/second',
+        'access_project_ids': [CONSUMER_PROJECT]})
+    assert resp.status_code == 400
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        resp = admin.post('/admin/services/older-link/review',
+                          json={'decision': 'approve', 'link_url': 'https://example.org/second', 'review_ticket': 'SR-1'})
+        assert resp.status_code == 409
+        approve_link(admin, 'older-link', 'https://example.org/first')
 
 
 def test_request_access_names_the_project(portal, service):
@@ -1602,13 +1648,12 @@ def test_user_menu_and_my_services_actions(portal, service):
 
 
 def test_registration_steps_and_review_ticket(portal):
-    """Step 1 points admins without a service project to the help desk; a web service's
-    review ticket may be given as its number or as a link to it."""
+    """Step 1 points authors without a service project to the help desk."""
     owner = portal.test_client()
     login(owner, 'TestAuthor')
     page = owner.get('/register_service').get_data(as_text=True)
     assert 'Register a FABRIC Service' in page
-    # No ticket to enter: the review form opens once the service is saved
+    # No ticket to enter: a web service is requested in one click
     assert 'id="review-form-note"' in page and 'id="svc-review-ticket"' not in page
     assert 'Need another one?' in page
     # An admin who owns no service project gets no form either: only how to request one
@@ -1618,17 +1663,6 @@ def test_registration_steps_and_review_ticket(portal):
         page = resp.get_data(as_text=True)
         assert resp.status_code == 403 and 'You do not own any service project' in page
         assert portal.config['SERVICE_PROJECT_REQUEST_URL'] in page and 'id="svc-project"' not in page
-
-    link = {'service_name': 'ticket-link', 'auth_mode': 'link', 'access_project_ids': [CONSUMER_PROJECT],
-            'link_url': 'https://example.org/ticket',
-            'review_ticket': 'https://fabric-testbed.atlassian.net/servicedesk/customer/portal/2/abc-42'}
-    resp = owner.post('/api/register_service', json=link)
-    assert resp.status_code == 201, resp.json
-    admin = portal.test_client()
-    with as_admin(portal, admin, 'TestOutsider'):
-        page = admin.get('/admin').get_data(as_text=True)
-        assert 'href="https://fabric-testbed.atlassian.net/browse/ABC-42"' in page
-    assert b'ABC-42' in owner.get('/register_service/success/ticket-link').data
 
 
 # ── One service per service project ──
@@ -1656,11 +1690,11 @@ def test_one_service_per_project(portal, service):
 
     with portal_config(portal, ONE_SERVICE_PER_PROJECT=True):
         # A new service under a project that has one is refused, for both kinds
-        for body in (dict(NODE_SERVICE, service_name='second-node'),
-                     {'service_name': 'second-link', 'auth_mode': 'link', 'review_ticket': 'SR-1',
-                      'link_url': 'https://example.org/second'}):
-            resp = owner.post('/api/register_service', json=dict(body, access_project_ids=[CONSUMER_PROJECT]))
-            assert resp.status_code == 400 and 'already has a service' in resp.json['error'], resp.json
+        resp = owner.post('/api/register_service',
+                          json=dict(NODE_SERVICE, service_name='second-node', access_project_ids=[CONSUMER_PROJECT]))
+        assert resp.status_code == 400 and 'already has a service' in resp.json['error'], resp.json
+        resp = owner.post('/api/request_web_service', json={'access_project_ids': [CONSUMER_PROJECT]})
+        assert resp.status_code == 400 and 'already has a service' in resp.json['error'], resp.json
         # Their only project has a service: no form, only how to request another project
         resp = owner.get('/register_service')
         page = resp.get_data(as_text=True)
@@ -1675,56 +1709,67 @@ def test_one_service_per_project(portal, service):
 # ── Web service security review filed on the FABRIC help desk ──
 
 def test_web_service_review_is_filed_on_the_help_desk(portal, fabric_uis):
+    """With a help desk account the portal files the reviews itself: for a request and
+    for a change of web address. No form opens."""
+    from models import Service
     jira = dict(JIRA_URL=fabric_uis, JIRA_USER=fabric_uis_standin.JIRA_USER,
                 JIRA_API_TOKEN=fabric_uis_standin.JIRA_TOKEN)
     owner = portal.test_client()
     login(owner, 'TestAuthor')
+    filed = fabric_uis_standin.JIRA_REQUESTS
     with portal_config(portal, **jira):
-        # No ticket field: the portal files the review
         page = owner.get('/register_service').get_data(as_text=True)
-        assert 'id="review-ticket-auto"' in page and 'id="svc-review-ticket"' not in page
+        assert 'The portal files a security review request' in page
 
-        link = {'service_name': 'filed-link', 'title': 'Filed Link', 'auth_mode': 'link',
-                'link_url': 'https://example.org/filed', 'access_project_ids': [CONSUMER_PROJECT],
-                'description': 'A web service'}
-        before = len(fabric_uis_standin.JIRA_REQUESTS)
-        resp = owner.post('/api/register_service', json=link)
-        assert resp.status_code == 201 and resp.json['status'] == 'pending', resp.json
-        ticket = resp.json['review_ticket']
-        filed = fabric_uis_standin.JIRA_REQUESTS[-1]
-        assert len(fabric_uis_standin.JIRA_REQUESTS) == before + 1 and ticket.startswith('FSR-')
-        assert filed['serviceDeskId'] == '2' and filed['requestTypeId'] == '134'
-        assert filed['raiseOnBehalfOf'] == 'author@example.org'
-        assert 'Filed Link' in filed['requestFieldValues']['summary']
-        assert 'https://example.org/filed' in filed['requestFieldValues']['description']
-        assert ticket.encode() in owner.get('/register_service/success/filed-link').data
+        before = len(filed)
+        asked = request_web_service(owner)
+        assert asked['review_form_url'] is None and asked['review_ticket'] == f'FSR-{100 + before + 1}'
+        body = filed[-1]
+        assert body['serviceDeskId'] == '2' and body['requestTypeId'] == '134'
+        assert body['raiseOnBehalfOf'] == 'author@example.org'
+        assert body['requestFieldValues']['summary'] == 'Web service request: Service - Echo'
+        assert asked['name'] in body['requestFieldValues']['description']
+        assert asked['review_ticket'].encode() in owner.get(asked['url']).data
 
-        # Other edits keep the review; a new web address files a new one
-        resp = owner.post('/api/update_service', json=dict(link, description='new words'))
-        assert resp.status_code == 200 and len(fabric_uis_standin.JIRA_REQUESTS) == before + 1
-        resp = owner.post('/api/update_service', json=dict(link, link_url='https://example.org/moved'))
-        assert resp.status_code == 200 and resp.json['status'] == 'pending'
-        assert len(fabric_uis_standin.JIRA_REQUESTS) == before + 2
-        new_ticket = f'FSR-{100 + before + 2}'
         admin = portal.test_client()
         with as_admin(portal, admin, 'TestOutsider'):
-            assert new_ticket in admin.get('/admin').get_data(as_text=True)
-            approve_link(admin, 'filed-link', 'https://example.org/moved', ticket=new_ticket)
+            assert asked['review_ticket'] in admin.get('/admin').get_data(as_text=True)
+            assert admin.post(f"/admin/web_requests/{asked['name']}/complete", json={
+                'service_name': 'filed-link', 'title': 'Filed Link',
+                'link_url': 'https://example.org/filed'}).status_code == 200
+        with portal.app_context():
+            assert Service.query.filter_by(name='filed-link').one().review_ticket == asked['review_ticket']
+
+        # A new web address: its own review, filed too; it becomes the service's review once approved
+        resp = owner.post('/api/services/filed-link/address_change', json={'link_url': 'https://example.org/moved'})
+        assert resp.status_code == 200 and resp.json['review_form_url'] is None
+        change_ticket = resp.json['review_ticket']
+        assert filed[-1]['requestFieldValues']['summary'] == 'Web address change: Filed Link'
+        with as_admin(portal, admin, 'TestOutsider'):
+            assert admin.post('/admin/services/filed-link/address_change', json={
+                'decision': 'approve', 'link_url': 'https://example.org/moved'}).status_code == 200
+        with portal.app_context():
+            assert Service.query.filter_by(name='filed-link').one().review_ticket == change_ticket
 
         # Not a help desk customer: filed by the portal's account instead
         fabric_uis_standin.JIRA_CUSTOMERS.discard('author@example.org')
         try:
-            resp = owner.post('/api/register_service', json=dict(link, service_name='filed-by-portal'))
-            assert resp.status_code == 201, resp.json
-            assert 'raiseOnBehalfOf' not in fabric_uis_standin.JIRA_REQUESTS[-1]
+            request_web_service(owner)
+            assert 'raiseOnBehalfOf' not in filed[-1]
         finally:
             fabric_uis_standin.JIRA_CUSTOMERS.add('author@example.org')
 
     # Help desk unreachable: nothing is saved
     with portal_config(portal, **dict(jira, JIRA_URL=f'http://127.0.0.1:{_free_port()}')):
-        resp = owner.post('/api/register_service', json=dict(link, service_name='not-filed'))
+        with portal.app_context():
+            count = Service.query.count()
+        resp = owner.post('/api/request_web_service', json={'access_project_ids': [CONSUMER_PROJECT]})
         assert resp.status_code == 502 and 'help desk' in resp.json['error']
-        assert owner.get('/available_services/not-filed').status_code == 404
+        resp = owner.post('/api/services/filed-link/address_change', json={'link_url': 'https://example.org/x'})
+        assert resp.status_code == 502
+        with portal.app_context():
+            assert Service.query.count() == count
+            assert Service.query.filter_by(name='filed-link').one().pending_link_url is None
 
 
 def test_one_service_per_project_holds_under_concurrent_registrations(portal, monkeypatch):

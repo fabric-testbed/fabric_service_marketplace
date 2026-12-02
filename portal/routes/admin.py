@@ -4,6 +4,8 @@ from flask import Blueprint, request, jsonify, session, redirect, render_templat
 
 import health
 
+from sqlalchemy.exc import IntegrityError
+
 from models import User, Service, UsageLog, AuthLog, db
 
 admin_bp = Blueprint('admin', __name__)
@@ -34,6 +36,8 @@ def admin_dashboard():
         users=users,
         services=services,
         pending=[svc for svc in services if svc.status == 'pending'],
+        requests=[svc for svc in services if svc.status == 'requested'],
+        address_changes=[svc for svc in services if svc.pending_link_url and svc.status != 'requested'],
         active=health.statuses(current_app._get_current_object(), services),
         recent_auth=recent_auth,
         recent_usage=recent_usage
@@ -67,6 +71,85 @@ def review_service(service_name):
         return jsonify({"error": "The web address or review ticket was changed after you opened "
                                  "this page. Reload the page and check them again."}), 409
     return jsonify({"ok": True, "status": new_status})
+
+
+@admin_bp.route('/admin/web_requests/<service_name>/complete', methods=['POST'])
+@admin_required
+def complete_request(service_name):
+    """Add a requested web service from its security review: its name, address of its
+    page, web address and description. It is listed at once, owned by the requester."""
+    from routes.registration import (SERVICE_NAME_RE, RESERVED_NAMES, MAX_TITLE_LENGTH,
+                                     MAX_DETAILS_LENGTH, _validate_link_url, _review_ticket)
+    service = Service.query.filter_by(name=service_name, status='requested').first_or_404()
+    data = request.json or {}
+    name = (data.get('service_name') or '').strip().lower()
+    title = (data.get('title') or '').strip()
+    url = (data.get('link_url') or '').strip()
+    details = (data.get('details') or '').strip()
+    if not SERVICE_NAME_RE.match(name) or name in RESERVED_NAMES:
+        return jsonify({"field": "service_name",
+                        "error": "Address of its page: lowercase letters, numbers and hyphens, "
+                                 "3 to 50 characters (and not a reserved word)."}), 400
+    if not title or len(title) > MAX_TITLE_LENGTH:
+        return jsonify({"field": "title", "error": f"Give the service a name (up to {MAX_TITLE_LENGTH} characters)."}), 400
+    error = _validate_link_url(url)
+    if error:
+        return jsonify({"field": "link_url", "error": error}), 400
+    if len(details) > MAX_DETAILS_LENGTH:
+        return jsonify({"field": "details", "error": f"At most {MAX_DETAILS_LENGTH} characters."}), 400
+    if name != service.name and Service.query.filter_by(name=name).first():
+        return jsonify({"field": "service_name", "error": "Another service already uses that address."}), 409
+    ticket = _review_ticket(data.get('review_ticket')) or service.review_ticket
+    # Only while it is still a request: it may have been withdrawn or completed meanwhile
+    try:
+        changed = (Service.query.filter_by(id=service.id, status='requested')
+                   .update({'name': name, 'title': title, 'link_url': url,
+                            'description': (data.get('description') or '').strip(),
+                            'details': details or None, 'review_ticket': ticket,
+                            'status': 'active'}, synchronize_session=False))
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"field": "service_name", "error": "Another service already uses that address."}), 409
+    if not changed:
+        return jsonify({"error": "This request was withdrawn or completed meanwhile. Reload the page."}), 409
+    return jsonify({"ok": True, "url": f"/available_services/{name}"})
+
+
+@admin_bp.route('/admin/web_requests/<service_name>/reject', methods=['POST'])
+@admin_required
+def reject_request(service_name):
+    """Turn a web service request down: it is removed and its service project is free again."""
+    service = Service.query.filter_by(name=service_name, status='requested').first_or_404()
+    db.session.delete(service)
+    db.session.commit()
+    return jsonify({"ok": True})
+
+
+@admin_bp.route('/admin/services/<service_name>/address_change', methods=['POST'])
+@admin_required
+def review_address_change(service_name):
+    """Approve or reject a web service's new web address. The decision is about the
+    address the admin was shown: if the owner asked for another one since, it fails."""
+    service = Service.query.filter_by(name=service_name, auth_mode='link').first_or_404()
+    data = request.json or {}
+    decision = data.get('decision')
+    if decision not in ('approve', 'reject'):
+        return jsonify({"error": "Invalid decision"}), 400
+    shown = data.get('link_url') or ''
+    query = Service.query.filter_by(id=service.id, pending_link_url=shown)
+    if decision == 'approve':
+        values = {'link_url': shown, 'status': 'active',
+                  'review_ticket': db.func.coalesce(Service.pending_review_ticket, Service.review_ticket)}
+    else:
+        values = {}
+    values.update({'pending_link_url': None, 'pending_review_ticket': None})
+    changed = query.update(values, synchronize_session=False)
+    db.session.commit()
+    if not changed:
+        return jsonify({"error": "The requested address changed after you opened this page. "
+                                 "Reload the page and check it again."}), 409
+    return jsonify({"ok": True})
 
 
 @admin_bp.route('/admin/users/<int:user_id>/toggle_active', methods=['POST'])

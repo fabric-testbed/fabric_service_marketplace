@@ -298,41 +298,46 @@ endpoint.
 The service should explain its own use, e.g. on a page of its own or in the
 author's docs.
 
-### Web Service (security review, approved by an admin)
+### Web Service (requested, added by an admin after a security review)
 
 For a service that already has its own public address and its own login or
-tokens. On the registration form pick the service project it belongs to (one you
-own, with no service yet), choose **Web Service** and enter its web address.
-Nothing to install.
+tokens. Nothing to install.
 
-The security review is a request on the FABRIC help desk:
-- **Filed by the portal** when `PORTAL_JIRA_USER` and `PORTAL_JIRA_API_TOKEN`
-  are set in `portal.env` (an Atlassian account with access to the help desk and
-  an API token from https://id.atlassian.com/manage-profile/security/api-tokens).
-  The request goes to service desk `PORTAL_JIRA_SERVICE_DESK_ID` (2), request type
-  `PORTAL_JIRA_REVIEW_REQUEST_TYPE_ID` (134), raised on behalf of the registrant
-  when Jira knows them as a customer, otherwise by the portal's account with the
-  registrant named. A new web address, or registering again after a rejection,
-  files a new request. If the help desk cannot be reached nothing is saved.
-- **Filed by the author** otherwise: **Register Service** saves the request and
-  opens the help desk's security review form (`PORTAL_WEB_SERVICE_REVIEW_URL`)
-  in a new tab, with `summary` and `description` in its address (service name,
-  web address, service project, Marketplace page) so the form can be pre-filled.
-  The author completes and submits it there. The success page links to the form
-  in case the tab was blocked. A new web address opens it again. Admins find the
-  review on the help desk by the service's name.
+1. **Request (one click).** On the registration form the owner picks the service
+   project (one they own, with no service yet), chooses **Web Service** and clicks
+   **Request web service**. That saves a request, which takes the project, and
+   starts the security review on the FABRIC help desk:
+   - **Filed by the owner** (default): the help desk's security review form
+     (`PORTAL_WEB_SERVICE_REVIEW_URL`) opens in a new tab with `summary` and
+     `description` in its address (project, requester, request id) for
+     pre-filling. The owner gives the service's name, web address and description
+     there and submits it. The success page and My Services link to the form in
+     case the tab was blocked.
+   - **Filed by the portal** when `PORTAL_JIRA_USER` and `PORTAL_JIRA_API_TOKEN`
+     are set in `portal.env` (an Atlassian account with access to the help desk
+     and an API token from https://id.atlassian.com/manage-profile/security/api-tokens):
+     service desk `PORTAL_JIRA_SERVICE_DESK_ID` (2), request type
+     `PORTAL_JIRA_REVIEW_REQUEST_TYPE_ID` (134), raised on behalf of the requester
+     when Jira knows them as a customer, otherwise by the portal's account. If the
+     help desk cannot be reached nothing is saved.
 
-The request is saved as *Waiting for approval*: it is not listed, and only its
-owner and the admins can open its page. An admin checks the review ticket (linked
-from the Admin page through `PORTAL_JIRA_TICKET_URL`) and the web address, then
-clicks **Approve** or **Reject** under "Web services waiting for approval" on
-the Admin page (make someone admin with `seed-admin` or on the Admin page).
-Once approved, members of the service project get the link; everyone else sees
-the service with "Request access". Changing the web address or the review ticket
-later sends it back for approval; other edits do not.
+   The request shows as *Requested* on the owner's My Services, where they can
+   withdraw it. It is not listed.
+2. **Add (admin).** Under **Web service requests** on the Admin page, once the
+   review is done, an admin clicks **Add service…**, copies the name, address of
+   its page, web address and description from the help desk request, and clicks
+   **Approve and list it**. It is listed at once for members of the service
+   project, owned by the requester. **Reject** removes the request and frees the
+   project.
+3. **Afterwards.** The owner edits the name, description and other details
+   freely. The web address is read-only: **Request address change** asks for a
+   new one in one click, with its own review (the form opens, or the portal files
+   it). The current address stays live until an admin approves the new one under
+   **Web address changes**; an approval applies only to the address the admin
+   was shown.
 
-A link added by an admin is approved in the same way, explicitly, on the Admin
-page (an admin may approve their own), and needs a service project like any other.
+Web services from before requests that are still *Waiting for approval* are
+approved under "Web services waiting for approval", as before.
 
 ---
 

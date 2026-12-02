@@ -19,13 +19,26 @@ function setAuthMode(mode) {
     applyAuthMode();
 }
 
+// A new web service is only requested: its project, then one click (requestWebService)
+function isRequest() {
+    return getAuthMode() === 'link' && !window.EDIT_MODE;
+}
+
+function submitLabel() {
+    if (isRequest()) return 'Request web service';
+    return window.EDIT_MODE ? 'Update Service' : 'Register Service';
+}
+
 function applyAuthMode() {
     const isLink = getAuthMode() === 'link';
-    // Web services (links) have no nodes, widget or code (they do have a service project)
+    // Web services (links) have no nodes, widget or code (they do have a service project);
+    // a new one has no details either: they go in its security review
     document.getElementById('link-url-section').classList.toggle('d-none', !isLink);
     for (const id of ['nodes-section', 'widget-section', 'preview-section']) {
         document.getElementById(id).classList.toggle('d-none', isLink);
     }
+    document.getElementById('details-section').classList.toggle('d-none', isRequest());
+    document.getElementById('register-btn').textContent = submitLabel();
     schedulePreview();
 }
 
@@ -410,8 +423,6 @@ function loadServiceData(data) {
     document.getElementById('svc-allow-email').checked = !!data.allow_owner_email;
     document.getElementById('svc-color').value = data.icon_color;
     document.getElementById('svc-link-url').value = data.link_url || '';
-    const ticketField = document.getElementById('svc-review-ticket');
-    if (ticketField) ticketField.value = data.review_ticket || '';
 
     renderProjectChoices(data.access_project_ids);
     for (const node of data.nodes) addNodeRow(node);
@@ -527,9 +538,103 @@ function nodeProblem() {
 
 // ── Register / Update ──
 
+// Open a tab now, while the click still counts (browsers block tabs opened later),
+// and point it at the security review form once the request is saved.
+function openReviewTab() {
+    return window.REVIEW_TICKET_AUTO ? null : window.open('about:blank', '_blank');
+}
+
+function showReviewForm(tab, formUrl) {
+    if (!tab) return false;
+    if (formUrl) { tab.location.href = formUrl; return !tab.closed; }
+    tab.close();
+    return false;
+}
+
+async function requestWebService() {
+    const errorDiv = document.getElementById('register-error');
+    const accessProjects = collectProjects();
+    if (accessProjects.length === 0) {
+        fieldError(document.getElementById('svc-project'), 'Please choose the service project for the web service.');
+        return;
+    }
+    const tab = openReviewTab();
+    const btn = document.getElementById('register-btn');
+    btn.disabled = true;
+    btn.textContent = 'Requesting...';
+    try {
+        const resp = await fetch('/api/request_web_service', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({access_project_ids: accessProjects})
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            if (tab) tab.close();
+            errorDiv.textContent = data.error || 'The request did not go through.';
+            errorDiv.classList.remove('d-none');
+            return;
+        }
+        showReviewForm(tab, data.review_form_url);
+        // The success page links to the form too, in case the tab was blocked
+        window.location.href = data.url;
+    } catch (e) {
+        if (tab) tab.close();
+        errorDiv.textContent = 'Could not reach the portal. Please check your connection and try again.';
+        errorDiv.classList.remove('d-none');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = submitLabel();
+    }
+}
+
+// ── Web address change (edit page of a web service): reviewed before it goes live ──
+
+document.getElementById('address-change-btn')?.addEventListener('click', () => {
+    document.getElementById('address-change-box').classList.remove('d-none');
+    document.getElementById('svc-new-link-url').focus();
+});
+
+document.getElementById('address-change-send')?.addEventListener('click', async () => {
+    clearFieldErrors();
+    const input = document.getElementById('svc-new-link-url');
+    const result = document.getElementById('address-change-result');
+    const url = input.value.trim();
+    if (!/^https?:\/\/./.test(url)) { fieldError(input, 'Enter the new web address, starting with https://'); return; }
+    const tab = openReviewTab();
+    try {
+        const resp = await fetch(`/api/services/${encodeURIComponent(window.SERVICE_DATA.name)}/address_change`, {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({link_url: url})
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            if (tab) tab.close();
+            fieldError(input, data.error || 'The request did not go through.');
+            return;
+        }
+        const opened = showReviewForm(tab, data.review_form_url);
+        result.replaceChildren();
+        result.append('New address requested: ' + data.pending_link_url + '. ');
+        if (data.review_ticket) {
+            result.append('Its security review was filed on the FABRIC help desk: ' + data.review_ticket + '.');
+        } else if (data.review_form_url) {
+            const link = document.createElement('a');
+            link.href = data.review_form_url; link.target = '_blank'; link.rel = 'noopener';
+            link.textContent = 'security review form';
+            result.append(opened ? 'Fill in the ' : 'Open the ', link, opened ? ' that opened in a new tab and submit it.' : ' and submit it.');
+        }
+        document.getElementById('address-change-box').classList.add('d-none');
+        input.value = '';
+    } catch (e) {
+        if (tab) tab.close();
+        fieldError(input, 'Could not reach the portal. Please check your connection and try again.');
+    }
+});
+
 document.getElementById('register-btn').addEventListener('click', async () => {
     const errorDiv = document.getElementById('register-error');
     clearFieldErrors();
+    if (isRequest()) return requestWebService();
 
     const titleInput = document.getElementById('svc-title');
     const nameInput = document.getElementById('svc-name');
@@ -541,8 +646,8 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     const accessProjects = collectProjects();
     const iconColor = document.getElementById('svc-color').value;
     const authMode = getAuthMode();
-    const linkInput = document.getElementById('svc-link-url');
-    const linkUrl = linkInput.value.trim();
+    const linkInput = document.getElementById('svc-link-url');   // edit page of a web service only
+    const linkUrl = linkInput ? linkInput.value.trim() : '';
     const showError = (msg) => { errorDiv.textContent = msg; errorDiv.classList.remove('d-none'); };
 
     if (!title) { fieldError(titleInput, 'Please give your service a name.'); return; }
@@ -580,14 +685,6 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     }
 
     const isEdit = window.EDIT_MODE;
-    // A web service needs a security review, filed on the help desk's form, which opens in
-    // a new tab once the service is saved. The tab is opened now, while the click still
-    // counts (browsers block tabs opened later), and pointed at the form after saving.
-    // Needed for a new web service, a new web address, and asking again after a rejection.
-    const old = isEdit ? (window.SERVICE_DATA || {}) : {};
-    const needsReview = authMode === 'link' && !window.REVIEW_TICKET_AUTO &&
-        (!isEdit || old.auth_mode !== 'link' || old.link_url !== linkUrl || old.status === 'rejected');
-    const reviewTab = needsReview ? window.open('about:blank', '_blank') : null;
     const btn = document.getElementById('register-btn');
     btn.disabled = true;
     btn.textContent = isEdit ? 'Updating...' : 'Registering...';
@@ -604,16 +701,7 @@ document.getElementById('register-btn').addEventListener('click', async () => {
             })
         });
         const data = await resp.json();
-        if (resp.ok && reviewTab) {
-            if (data.review_form_url) reviewTab.location.href = data.review_form_url;
-            else reviewTab.close();
-        } else if (reviewTab) {
-            reviewTab.close();
-        }
-        if (resp.ok && data.review_form_url && (!reviewTab || reviewTab.closed)) {
-            // The tab was blocked (or not expected): the success page links to the form
-            window.location.href = `/register_service/success/${encodeURIComponent(serviceName)}`;
-        } else if (resp.ok) {
+        if (resp.ok) {
             window.location.href = isEdit ? '/my_services' : `/register_service/success/${encodeURIComponent(serviceName)}`;
         } else if (data.field === 'service_name') {
             fieldError(nameInput, data.error);
@@ -621,10 +709,9 @@ document.getElementById('register-btn').addEventListener('click', async () => {
             showError(data.error || 'Operation failed.');
         }
     } catch (e) {
-        if (reviewTab) reviewTab.close();
         showError('Could not reach the portal. Please check your connection and try again.');
     } finally {
         btn.disabled = false;
-        btn.textContent = isEdit ? 'Update Service' : 'Register Service';
+        btn.textContent = submitLabel();
     }
 });
