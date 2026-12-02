@@ -8,9 +8,10 @@ def current_user():
     return session.get('portal_user')
 
 
-def can_register(identity_project_ids, role):
-    """Members of PORTAL_PROJECT_ID (and admins) may register services."""
-    return role == 'admin' or current_app.config['PORTAL_PROJECT_ID'] in identity_project_ids
+def can_register(service_projects, role):
+    """Owners of a FABRIC service project (and admins) may register services: every
+    service belongs to a service project, and only its owner may register it."""
+    return role == 'admin' or any(p.get('owner') for p in service_projects or [])
 
 
 def service_project_for(user, allowed_project_ids):
@@ -38,16 +39,12 @@ def safe_next(target, default):
 
 
 def author_page(f):
-    """Page for service authors: login required + member of PORTAL_PROJECT_ID."""
+    """Page for service authors: login required + owner of a service project."""
     @wraps(f)
     def decorated(*args, **kwargs):
         user = current_user()
         if not user:
             return redirect(url_for('auth.login_page', next=request.path))
-        if not user.get('can_register'):
-            project_url = (f"{current_app.config['FABRIC_PORTAL_URL']}/projects/"
-                           f"{current_app.config['PORTAL_PROJECT_ID']}")
-            return render_template('not_author.html', project_url=project_url), 403
         # A session from before project ownership was recorded: read the user's
         # projects again (no new login needed while the FABRIC cookie is valid)
         # Tried once only: the old entries are first marked "not an owner", so if
@@ -59,6 +56,8 @@ def author_page(f):
             session.modified = True
             if user.get('signed_in_with') == 'fabric':
                 return redirect(url_for('auth.fabric_login_start', next=request.path))
+        if not can_register(user.get('service_projects'), user.get('role')):
+            return render_template('not_author.html'), 403
         return f(*args, **kwargs)
     return decorated
 
@@ -70,7 +69,7 @@ def author_api(f):
         user = current_user()
         if not user:
             return jsonify({"error": "Not logged in"}), 401
-        if not user.get('can_register'):
-            return jsonify({"error": "You are not a member of the portal project."}), 403
+        if not can_register(user.get('service_projects'), user.get('role')):
+            return jsonify({"error": "You do not own a service project. Request a service project first."}), 403
         return f(*args, **kwargs)
     return decorated

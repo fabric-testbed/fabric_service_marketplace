@@ -49,6 +49,15 @@ def get_service_token(project_id):
     return row.token if row else None
 
 
+def forget_service_tokens_except(project_ids):
+    """Drop this session's service tokens for projects the user is no longer in."""
+    ref = session.get('token_ref')
+    if ref:
+        (ServiceToken.query.filter_by(ref=ref)
+         .filter(ServiceToken.project_id.notin_(list(project_ids))).delete(synchronize_session=False))
+        db.session.commit()
+
+
 def save_service_token(user_id, project_id, token, expires_at):
     ref = _ref()
     ServiceToken.query.filter(ServiceToken.expires_at <= datetime.utcnow()).delete()

@@ -6,7 +6,7 @@
 
 let currentWidget = null;
 
-// ── Access mode: fabric_token (app on the author's nodes) or link (a website with its own login; admins only) ──
+// ── Kind of service: fabric_token (Node Service, on the author's nodes) or link (Web Service, a website behind FABRIC sign-in; approved by an admin) ──
 
 function getAuthMode() {
     const checked = document.querySelector('input[name="auth-mode"]:checked');
@@ -19,13 +19,26 @@ function setAuthMode(mode) {
     applyAuthMode();
 }
 
+// A new web service is only requested: its project, then one click (requestWebService)
+function isRequest() {
+    return getAuthMode() === 'link' && !window.EDIT_MODE;
+}
+
+function submitLabel() {
+    if (isRequest()) return 'Request web service';
+    return window.EDIT_MODE ? 'Update Service' : 'Register Service';
+}
+
 function applyAuthMode() {
     const isLink = getAuthMode() === 'link';
-    // Website links have no nodes, widget or code (they do have a service project)
+    // Web services (links) have no nodes, widget or code (they do have a service project);
+    // a new one has no details either: they go in its security review
     document.getElementById('link-url-section').classList.toggle('d-none', !isLink);
     for (const id of ['nodes-section', 'widget-section', 'preview-section']) {
         document.getElementById(id).classList.toggle('d-none', isLink);
     }
+    document.getElementById('details-section').classList.toggle('d-none', isRequest());
+    document.getElementById('register-btn').textContent = submitLabel();
     schedulePreview();
 }
 
@@ -310,11 +323,18 @@ function renderProjectChoices(selectedUuids) {
         select.disabled = true;
         return;
     }
-    if (!current && MY_SERVICE_PROJECTS.length > 1) addOption('', 'Choose a service project…');
-    for (const project of MY_SERVICE_PROJECTS) addOption(project.uuid, project.name);
+    const used = window.USED_PROJECTS || {};
+    const free = MY_SERVICE_PROJECTS.filter(p => !used[p.uuid] || p.uuid === current);
+    if (!current && free.length !== 1) addOption('', free.length ? 'Choose a service project…' : 'All your service projects already have a service');
+    // One service per project: those that have one are shown, greyed out, with its name
+    for (const project of MY_SERVICE_PROJECTS) {
+        addOption(project.uuid, used[project.uuid] && project.uuid !== current
+            ? `${project.name} (already has a service: ${used[project.uuid]})` : project.name);
+        if (used[project.uuid] && project.uuid !== current) select.lastChild.disabled = true;
+    }
     // The project a service already has stays selectable, even if it is not the user's own
     if (current && !MY_SERVICE_PROJECTS.some(p => p.uuid === current)) addOption(current, current);
-    select.value = current || select.options[0].value;
+    select.value = current || (free.length === 1 ? free[0].uuid : '');
     // A service from before the one-project rule: say what choosing another project does
     const others = (selectedUuids || []).length - 1;
     if (others > 0) {
@@ -518,9 +538,59 @@ function nodeProblem() {
 
 // ── Register / Update ──
 
+// Open a tab now, while the click still counts (browsers block tabs opened later),
+// and point it at the security review form once the request is saved.
+function openReviewTab() {
+    return window.REVIEW_TICKET_AUTO ? null : window.open('about:blank', '_blank');
+}
+
+function showReviewForm(tab, formUrl) {
+    if (!tab) return false;
+    if (formUrl) { tab.location.href = formUrl; return !tab.closed; }
+    tab.close();
+    return false;
+}
+
+async function requestWebService() {
+    const errorDiv = document.getElementById('register-error');
+    const accessProjects = collectProjects();
+    if (accessProjects.length === 0) {
+        fieldError(document.getElementById('svc-project'), 'Please choose the service project for the web service.');
+        return;
+    }
+    const tab = openReviewTab();
+    const btn = document.getElementById('register-btn');
+    btn.disabled = true;
+    btn.textContent = 'Requesting...';
+    try {
+        const resp = await fetch('/api/request_web_service', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({access_project_ids: accessProjects})
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            if (tab) tab.close();
+            errorDiv.textContent = data.error || 'The request did not go through.';
+            errorDiv.classList.remove('d-none');
+            return;
+        }
+        showReviewForm(tab, data.review_form_url);
+        // The success page links to the form too, in case the tab was blocked
+        window.location.href = data.url;
+    } catch (e) {
+        if (tab) tab.close();
+        errorDiv.textContent = 'Could not reach the portal. Please check your connection and try again.';
+        errorDiv.classList.remove('d-none');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = submitLabel();
+    }
+}
+
 document.getElementById('register-btn').addEventListener('click', async () => {
     const errorDiv = document.getElementById('register-error');
     clearFieldErrors();
+    if (isRequest()) return requestWebService();
 
     const titleInput = document.getElementById('svc-title');
     const nameInput = document.getElementById('svc-name');
@@ -532,8 +602,8 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     const accessProjects = collectProjects();
     const iconColor = document.getElementById('svc-color').value;
     const authMode = getAuthMode();
-    const linkInput = document.getElementById('svc-link-url');
-    const linkUrl = linkInput.value.trim();
+    const linkInput = document.getElementById('svc-link-url');   // edit page of a web service only
+    const linkUrl = linkInput ? linkInput.value.trim() : '';
     const showError = (msg) => { errorDiv.textContent = msg; errorDiv.classList.remove('d-none'); };
 
     if (!title) { fieldError(titleInput, 'Please give your service a name.'); return; }
@@ -544,7 +614,12 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     }
 
     if (accessProjects.length === 0) {
-        fieldError(document.getElementById('svc-project'), 'Please choose the service project this service belongs to.');
+        fieldError(document.getElementById('svc-project'),
+                   MY_SERVICE_PROJECTS.length === 0
+                       ? 'You need a service project first: request one with the link above.'
+                       : MY_SERVICE_PROJECTS.every(p => (window.USED_PROJECTS || {})[p.uuid])
+                           ? 'Each of your service projects already has a service: request a new service project with the link above.'
+                           : 'Please choose the service project this service belongs to.');
         return;
     }
 
@@ -593,6 +668,6 @@ document.getElementById('register-btn').addEventListener('click', async () => {
         showError('Could not reach the portal. Please check your connection and try again.');
     } finally {
         btn.disabled = false;
-        btn.textContent = isEdit ? 'Update Service' : 'Register Service';
+        btn.textContent = submitLabel();
     }
 });

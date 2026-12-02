@@ -20,13 +20,13 @@
             {% for svc in services %}
             <tr>
                 <td>
-                    <a href="/edit_service/{{ svc.name }}">{{ svc.display_name }}</a>
+                    {% if svc.status == 'requested' %}{{ svc.display_name }}{% else %}<a href="/edit_service/{{ svc.name }}">{{ svc.display_name }}</a>{% endif %}
                 </td>
-                <td>{{ svc.description[:60] }}{% if svc.description|length > 60 %}...{% endif %}</td>
+                <td>{{ (svc.description or '')[:60] }}{% if (svc.description or '')|length > 60 %}...{% endif %}</td>
                 <td>
-                    <span class="badge bg-secondary me-1">{{ {'fabric_token': 'FABRIC nodes', 'link': 'Website link'}.get(svc.auth_mode, svc.auth_mode) }}</span>
+                    <span class="badge bg-secondary me-1">{{ {'fabric_token': 'Node Service', 'link': 'Web Service'}.get(svc.auth_mode, svc.auth_mode) }}</span>
                     {% if svc.auth_mode == 'link' %}
-                        <a href="{{ svc.link_url }}" target="_blank" rel="noopener" class="small">{{ svc.link_url }}</a>
+                        {% if svc.link_url %}<a href="{{ svc.link_url }}" target="_blank" rel="noopener" class="small">{{ svc.link_url }}</a>{% endif %}
                     {% elif svc.nodes_json %}
                         {% for node in svc.nodes_json|from_json %}
                         <span class="badge bg-light text-dark me-1">{{ node.name }}</span>
@@ -36,8 +36,14 @@
                     {% endif %}
                 </td>
                 <td>
-                    {% if svc.status == 'pending' %}
+                    {% if svc.status == 'requested' %}
+                        <span class="badge bg-warning" title="An admin adds it once its security review is done">Requested</span>
+                        {% set form_url = review_form_url(svc) %}
+                        {% if form_url %}<div class="small mt-1"><a href="{{ form_url }}" target="_blank" rel="noopener">Security review form</a></div>{% endif %}
+                    {% elif svc.status == 'pending' %}
                         <span class="badge bg-warning" title="Listed once an admin has approved its web address">Waiting for approval</span>
+                        {% set form_url = review_form_url(svc) %}
+                        {% if form_url %}<div class="small mt-1"><a href="{{ form_url }}" target="_blank" rel="noopener">Security review form</a></div>{% endif %}
                     {% elif svc.status == 'rejected' %}
                         <span class="badge bg-danger" title="An admin did not approve its web address. Edit it to ask again.">Rejected</span>
                     {% elif active[svc.id] %}
@@ -48,11 +54,13 @@
                 </td>
                 <td>{{ svc.created_at.strftime('%Y-%m-%d') if svc.created_at else '' }}</td>
                 <td class="text-nowrap">
+                    {% if svc.status != 'requested' %}
                     <a class="btn btn-sm btn-outline-primary" href="/available_services/{{ svc.name }}">View</a>
                     <a class="btn btn-sm btn-outline-primary" href="/edit_service/{{ svc.name }}">Edit</a>
+                    {% endif %}
                     <button class="btn btn-sm btn-outline-danger delete-svc-btn"
                             data-name="{{ svc.name }}" data-title="{{ svc.display_name }}">
-                        Delete
+                        {{ 'Withdraw' if svc.status == 'requested' else 'Delete' }}
                     </button>
                 </td>
             </tr>
@@ -63,7 +71,7 @@
 {% else %}
 <div class="text-center mt-5">
     <p class="text-muted fs-5">You haven't registered any services yet.</p>
-    <a href="/register_service" class="btn btn-primary mt-2">Register a Service</a>
+    <a href="/register_service" class="btn btn-primary mt-2">Register a FABRIC Service</a>
 </div>
 {% endif %}
 

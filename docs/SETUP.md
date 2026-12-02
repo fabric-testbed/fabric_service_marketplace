@@ -153,7 +153,6 @@ portal$ nano portal.env
 | Setting | Value |
 |---|---|
 | `PORTAL_SERVER_NAME` | the portal's hostname, or its public IP |
-| `PORTAL_PROJECT_ID` | UUID of the FABRIC project whose members may register services |
 | `GATEWAY_URL` | `https://<gateway public IP>` |
 | `GATEWAY_SHARED_SECRET` | the same secret |
 | `GATEWAY_TLS_VERIFY` | `false` for testing, or the path to a copy of `gateway.crt` (see 2c) |
@@ -223,7 +222,14 @@ Check with `curl -sI https://uis.fabric-testbed.net | head -1` on the portal.
 
 ## 3. Service authors
 
-### App on my FABRIC nodes
+Every service belongs to one FABRIC **service project** that the author owns.
+Authors who own none, or whose service projects all have a service already,
+get no form: Register shows only a **Request a service project** button, which opens the FABRIC help desk form
+(`PORTAL_SERVICE_PROJECT_REQUEST_URL`). Once the project is approved,
+**Refresh my projects** reads their projects again (no new login while the
+FABRIC sign-in is valid).
+
+### Node Service (app on my FABRIC nodes)
 
 The author fills in the registration form: the service's name (free text; the
 address of its page, e.g. `fabric-llm-service`, is filled in from it and cannot
@@ -246,7 +252,7 @@ python app.py         # the code shown after registering
   address (`10.128.…`) in the portal.
 - The gateway calls nodes with plain HTTP. An app that only answers HTTPS, or
   that wants its own API key instead of a FABRIC token, cannot be a node
-  service: register it as a website link (below).
+  service: register it as a Web Service (below).
 
 The generated app (and the reference `service_node/example_app.py`) has four
 parts:
@@ -292,22 +298,46 @@ endpoint.
 The service should explain its own use, e.g. on a page of its own or in the
 author's docs.
 
-### Website link (approved by an admin)
+### Web Service (requested, added by an admin after a security review)
 
-For a service that already has its own public address and its own login or
-tokens. On the registration form choose **Website link**, pick the service
-project it belongs to (one you own) and enter its web address. Nothing to install.
+For a service that already has its own public address and checks FABRIC
+sign-in itself (the user's FABRIC account or token). Nothing to install.
 
-The request is saved as *Waiting for approval*: it is not listed, and only its
-owner and the admins can open its page. An admin opens the web address, then
-clicks **Approve** or **Reject** under "Website links waiting for approval" on
-the Admin page (make someone admin with `seed-admin` or on the Admin page).
-Once approved, members of the service project get the link; everyone else sees
-the service with "Request access". Changing the web address later sends it back
-for approval; other edits do not.
+1. **Request (one click).** On the registration form the owner picks the service
+   project (one they own, with no service yet), chooses **Web Service** and clicks
+   **Request web service**. That saves a request, which takes the project, and
+   starts the security review on the FABRIC help desk:
+   - **Filed by the owner** (default): the help desk's security review form
+     (`PORTAL_WEB_SERVICE_REVIEW_URL`) opens in a new tab with `summary` and
+     `description` in its address (project, requester, request id) for
+     pre-filling. The owner gives the service's name, web address and description
+     there and submits it. The success page and My Services link to the form in
+     case the tab was blocked.
+   - **Filed by the portal** when `PORTAL_JIRA_USER` and `PORTAL_JIRA_API_TOKEN`
+     are set in `portal.env` (an Atlassian account with access to the help desk
+     and an API token from https://id.atlassian.com/manage-profile/security/api-tokens):
+     service desk `PORTAL_JIRA_SERVICE_DESK_ID` (2), request type
+     `PORTAL_JIRA_REVIEW_REQUEST_TYPE_ID` (134), raised on behalf of the requester
+     when Jira knows them as a customer, otherwise by the portal's account. If the
+     help desk cannot be reached nothing is saved.
 
-A link added by an admin is approved in the same way, explicitly, on the Admin
-page (an admin may approve their own), and needs a service project like any other.
+   The request shows as *Requested* on the owner's My Services, where they can
+   withdraw it. It is not listed.
+2. **Add (admin).** Under **Web service requests** on the Admin page, once the
+   review is done, an admin clicks **Add service…**, copies the name, address of
+   its page, web address and description from the help desk request, and clicks
+   **Approve and list it**. It is listed at once for members of the service
+   project, owned by the requester. **Reject** removes the request and frees the
+   project.
+3. **Afterwards.** The owner edits the name, description and other details
+   freely. The web address cannot be changed in the portal: **Request address
+   change** opens the help desk's security review form, pre-filled with the
+   service and its current address, where the owner gives the new one. Once it
+   is reviewed, an admin applies it with **Change web address** in the Services
+   list on the Admin page (with the review's ticket number).
+
+Web services from before requests that are still *Waiting for approval* are
+approved under "Web services waiting for approval", as before.
 
 ---
 
@@ -399,10 +429,17 @@ then `sudo bash restart.sh`.
   issues service tokens for those only. Every service belongs to exactly one
   service project.
 - Only an **owner, lead or creator** of a service project can register a
-  service under it (they must also be a member of `PORTAL_PROJECT_ID`, or an
-  admin). Ownership is read from FABRIC at sign-in, so someone newly made an
+  service under it, and each service project has **one service**
+  (`PORTAL_ONE_SERVICE_PER_PROJECT`, default true; services that already
+  shared a project keep it). Users who own none see "You do not own any service project"
+  with a button to request one. Ownership is read from FABRIC at sign-in, so someone newly made an
   owner logs out and signs in again.
-- A **website link** is listed only after an admin approves it.
+- A **Web Service** is listed only after an admin approves it.
+- Project memberships are read from FABRIC at login and again before a service
+  call once they are older than `PORTAL_MEMBERSHIP_REFRESH_SECONDS` (default
+  300), so someone removed from a service project loses access within that time.
+- A token pasted on `/token_test` is only passed to services of the project it
+  was made for.
 - Every service is listed. The ones a user cannot use yet are marked
   **Request access**; the service's page links to its project on the
   FABRIC portal (`FABRIC_PORTAL_URL`), where the user asks to join. After being

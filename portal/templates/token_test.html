@@ -79,7 +79,6 @@ $('check-btn').addEventListener('click', async () => {
         data.project_ids.forEach(p => {
             const row = document.createElement('div');
             row.appendChild(text('code', p));
-            if (p === data.portal_project_id) row.appendChild(text('span', 'portal project', 'badge bg-primary ms-2'));
             projects.appendChild(row);
         });
 
@@ -95,7 +94,7 @@ $('check-btn').addEventListener('click', async () => {
 
         $('r-register').textContent = data.can_register
             ? 'Yes' + (data.role === 'admin' ? ' (admin)' : '')
-            : 'No — not a member of the portal project ' + data.portal_project_id;
+            : 'No — owns no service project';
 
         const services = $('r-services');
         services.replaceChildren();

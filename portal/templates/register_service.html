@@ -1,48 +1,85 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Edit Service' if edit_mode else 'Register Service' }} - FABRIC Service Marketplace{% endblock %}
+{% block title %}{{ 'Edit Service' if edit_mode else 'Register a FABRIC Service' }} - FABRIC Service Marketplace{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 {% endblock %}
 
 {% block content %}
-<h2 class="mb-4">{{ 'Edit Service' if edit_mode else 'Register a New Service' }}</h2>
+<h2 class="mb-4">{{ 'Edit Service' if edit_mode else 'Register a FABRIC Service' }}</h2>
 
 <div class="row">
     <div class="col-12">
-        <!-- What kind of service: an app the portal calls on the author's nodes, or a
-             link to a website that already exists (listed once an admin approved it). -->
+        <!-- Step 1: every service belongs to a FABRIC service project that the author owns -->
+        <div class="card mb-3" id="projects-section">
+            <div class="card-header"><strong>1. Service project</strong></div>
+            <div class="card-body">
+                <label class="form-label" for="svc-project">Service project</label>
+                <select id="svc-project" class="form-select"></select>
+                <div class="form-text">
+                    Its members can use the service; everyone else sees it with "Request access".
+                    Only the service projects you own are listed, and each one can have one service.
+                    {% if service_project_request_url %}
+                    Need another one? <a href="{{ service_project_request_url }}" target="_blank" rel="noopener">Request a service project</a>.
+                    {% endif %}
+                </div>
+                <div id="svc-project-note" class="form-text text-danger d-none"></div>
+            </div>
+        </div>
+
+        <!-- Step 2: what kind of service: an app the portal calls on the author's nodes,
+             or a website that already exists (listed once an admin approved it). -->
         <div class="card mb-3">
-            <div class="card-header"><strong>What kind of service is it?</strong></div>
+            <div class="card-header"><strong>2. What kind of service is it?</strong></div>
             <div class="card-body">
                 <div class="form-check mb-2">
                     <input class="form-check-input" type="radio" name="auth-mode" id="mode-fabric_token" value="fabric_token" checked>
                     <label class="form-check-label" for="mode-fabric_token">
-                        <strong>App on my FABRIC nodes</strong>
-                        <div class="form-text mt-0">You run a small web app on your nodes (the generated Flask app below
-                            is a starting point). The portal logs users in and checks they are in your service project before it passes
-                            their requests on. Checking each user's FABRIC token in your app is optional.</div>
+                        <strong>Node Service</strong>
+                        <div class="form-text mt-0">Runs on your FABRIC nodes (FABnetv6 or FABNetv4), on one site or
+                            many. Users call it from its page here; the portal logs them in and checks they are in
+                            your service project before passing their requests on. The generated Flask app below is
+                            a starting point. Listed as soon as you register it.</div>
                     </label>
                 </div>
                 <div class="form-check">
-                    <input class="form-check-input" type="radio" name="auth-mode" id="mode-link" value="link">
+                    <input class="form-check-input" type="radio" name="auth-mode" id="mode-link" value="link"{% if edit_mode and service_data.auth_mode != 'link' %} disabled{% endif %}>
                     <label class="form-check-label" for="mode-link">
-                        <strong>Website link</strong>
-                        <div class="form-text mt-0">Already running, with its own web page and its own login or
-                            tokens; nothing to install. The portal sends members of your service project to that
-                            page. An admin checks the web address first: your request is listed
-                            once it is approved on the Admin page.</div>
+                        <strong>Web Service</strong>
+                        <div class="form-text mt-0">A website that is already running behind FABRIC sign-in (users
+                            sign in there with their FABRIC account or token); users open it directly. It needs a security review: an admin approves it before it is
+                            listed for members of your service project.{% if edit_mode and service_data.auth_mode != 'link' %}
+                            To offer a web service, request one from Register.{% endif %}</div>
                     </label>
                 </div>
                 <div class="mt-3 d-none" id="link-url-section">
+                    {% if edit_mode %}
                     <label class="form-label" for="svc-link-url">Web address of the service</label>
-                    <input type="url" id="svc-link-url" class="form-control" placeholder="https://my-service.example.org">
+                    <div class="input-group">
+                        <input type="url" id="svc-link-url" class="form-control" readonly>
+                        {% if address_change_form_url %}
+                        <a class="btn btn-outline-primary" id="address-change-btn" href="{{ address_change_form_url }}" target="_blank" rel="noopener">Request address change</a>
+                        {% endif %}
+                    </div>
+                    <div class="form-text">The web address cannot be changed here. Request address change opens the
+                        FABRIC help desk's security review form: give the new address there. It is changed once
+                        the review is approved.</div>
+                    {% else %}
+                    <div class="alert alert-info mb-0 py-2 small" id="review-form-note">
+                        <strong>One click.</strong> Choose its service project above and click <strong>Request web
+                        service</strong>. {% if review_ticket_auto %}The portal files a security review request on the
+                        FABRIC help desk; give the service's name, web address and description there.{% else %}Your request
+                        is saved and the security review form of the FABRIC help desk opens in a new tab: give the
+                        service's name, web address and description there and submit it.{% endif %} An admin adds the
+                        service once the review is done.
+                    </div>
+                    {% endif %}
                 </div>
             </div>
         </div>
 
         <!-- Service Details -->
-        <div class="card mb-3">
-            <div class="card-header"><strong>Service Details</strong></div>
+        <div class="card mb-3" id="details-section">
+            <div class="card-header"><strong>3. Service details</strong></div>
             <div class="card-body">
                 <div class="row g-3">
                     <div class="col-md-6">
@@ -70,18 +107,8 @@
                                   placeholder="What the service does, how to use it, limits, who to contact"></textarea>
                         <div class="form-text">Shown on the service's page, as plain text with your line breaks.</div>
                     </div>
-                    <div class="col-md-10" id="projects-section">
-                        <label class="form-label" for="svc-project">Service Project</label>
-                        <select id="svc-project" class="form-select"></select>
-                        <div class="form-text">
-                            The FABRIC <strong>service project</strong> this service belongs to. Its members
-                            can use the service; everyone else sees it with "Request access". Only the
-                            service projects you own are listed.
-                        </div>
-                        <div id="svc-project-note" class="form-text text-danger d-none"></div>
-                    </div>
                     <div class="col-md-2">
-                        <label class="form-label">Icon Color</label>
+                        <label class="form-label" for="svc-color">Icon Color</label>
                         <input type="color" id="svc-color" class="form-control form-control-color"
                                value="#3B82F6">
                     </div>
@@ -156,6 +183,9 @@
 {% endif %}
 <script>
     // The service projects the user owns: offered by name, saved by ID
+    // Service projects that already have a service: {uuid: service name}
+    window.USED_PROJECTS = {{ (used_projects or {}) | tojson }};
+    window.REVIEW_TICKET_AUTO = {{ 'true' if review_ticket_auto else 'false' }};
     window.MY_SERVICE_PROJECTS = {{ (current_user.service_projects if current_user else []) | default([], true) | selectattr('owner') | list | tojson }};
 </script>
 <script src="{{ url_for('static', filename='js/canvas.js') }}"></script>

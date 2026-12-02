@@ -58,27 +58,83 @@
     </div>
 </div>
 
-<!-- Website links that project owners asked for -->
-{% if pending %}
-<div class="card mb-4 border-warning">
-    <div class="card-header"><strong>Website links waiting for approval</strong> ({{ pending|length }})</div>
+<!-- Web service requests: a project and a requester; the details come from the security review -->
+{% if requests %}
+<div class="card mb-4 border-warning" id="web-requests">
+    <div class="card-header"><strong>Web service requests</strong> ({{ requests|length }})</div>
     <div class="card-body p-0">
         <div class="table-responsive">
             <table class="table table-sm mb-0 align-middle">
                 <thead>
-                    <tr><th>Name</th><th>Requested by</th><th>Web address</th><th>Service project</th><th>Decision</th></tr>
+                    <tr><th>Requested by</th><th>Service project</th><th>Requested</th><th>Security review</th><th></th></tr>
+                </thead>
+                <tbody>
+                    {% for svc in requests %}
+                    <tr>
+                        <td>{{ svc.owner.username }}{% if svc.owner.email %}<div class="small text-muted">{{ svc.owner.email }}</div>{% endif %}</td>
+                        <td>{% if svc.access_project_name %}{{ svc.access_project_name }}<br>{% endif %}<code class="small">{{ svc.access_project_id }}</code></td>
+                        <td class="small text-nowrap">{{ svc.created_at.strftime('%Y-%m-%d %H:%M') if svc.created_at else '' }}</td>
+                        <td class="small">{% if svc.review_ticket %}{% if jira_ticket_url %}<a href="{{ jira_ticket_url }}{{ svc.review_ticket }}" target="_blank" rel="noopener">{{ svc.review_ticket }}</a>{% else %}{{ svc.review_ticket }}{% endif %}{% else %}On the help desk: search for <code>{{ svc.name }}</code>{% endif %}</td>
+                        <td class="text-nowrap">
+                            <button class="btn btn-xs btn-success" type="button" data-bs-toggle="collapse" data-bs-target="#complete-{{ svc.id }}">Add service&hellip;</button>
+                            <button class="btn btn-xs btn-outline-danger reject-request" data-name="{{ svc.name }}">Reject</button>
+                        </td>
+                    </tr>
+                    <tr class="collapse" id="complete-{{ svc.id }}">
+                        <td colspan="5" class="bg-light">
+                            <form class="complete-request row g-2 p-2" data-name="{{ svc.name }}">
+                                <div class="col-md-4"><label class="form-label small mb-0">Service name</label>
+                                    <input name="title" class="form-control form-control-sm" maxlength="80" required></div>
+                                <div class="col-md-4"><label class="form-label small mb-0">Address of its page</label>
+                                    <div class="input-group input-group-sm"><span class="input-group-text">/available_services/</span>
+                                    <input name="service_name" class="form-control" maxlength="50" pattern="[a-z0-9][a-z0-9\-]{1,48}[a-z0-9]" required></div></div>
+                                <div class="col-md-4"><label class="form-label small mb-0">Web address</label>
+                                    <input name="link_url" type="url" class="form-control form-control-sm" placeholder="https://" required></div>
+                                <div class="col-md-8"><label class="form-label small mb-0">Description (one line)</label>
+                                    <input name="description" class="form-control form-control-sm"></div>
+                                <div class="col-md-4"><label class="form-label small mb-0">Review ticket</label>
+                                    <input name="review_ticket" class="form-control form-control-sm" value="{{ svc.review_ticket or '' }}" placeholder="e.g. ABC-123"></div>
+                                <div class="col-12"><label class="form-label small mb-0">About this service (optional)</label>
+                                    <textarea name="details" class="form-control form-control-sm" rows="2" maxlength="4000"></textarea></div>
+                                <div class="col-12">
+                                    <button class="btn btn-sm btn-success" type="submit">Approve and list it</button>
+                                    <span class="small text-muted ms-2">Copy the details from the reviewed help desk request. It is listed for members of the service project, owned by the requester.</span>
+                                    <div class="complete-error text-danger small mt-1"></div>
+                                </div>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Web services from before requests, waiting for approval, and rejected ones (they can be approved after all) -->
+{% if pending %}
+<div class="card mb-4 border-warning">
+    <div class="card-header"><strong>Web services waiting for approval or rejected</strong> ({{ pending|length }})</div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 align-middle">
+                <thead>
+                    <tr><th>Name</th><th>Requested by</th><th>Web address</th><th>Security review</th><th>Service project</th><th>Decision</th></tr>
                 </thead>
                 <tbody>
                     {% for svc in pending %}
                     <tr>
                         <td><a href="/available_services/{{ svc.name }}">{{ svc.display_name }}</a>
-                            <div class="small text-muted">{{ svc.description }}</div></td>
+                            {% if svc.status == 'rejected' %}<span class="badge bg-danger ms-1">Rejected</span>{% endif %}
+                            <div class="small text-muted">{{ svc.description or '' }}</div></td>
                         <td>{{ svc.owner.username }}{% if svc.owner.email %}<div class="small text-muted">{{ svc.owner.email }}</div>{% endif %}</td>
                         <td><a href="{{ svc.link_url }}" target="_blank" rel="noopener">{{ svc.link_url }}</a></td>
-                        <td><code class="small">{{ svc.access_project_id }}</code></td>
+                        <td class="text-nowrap">{% if svc.review_ticket %}{% if jira_ticket_url %}<a href="{{ jira_ticket_url }}{{ svc.review_ticket }}" target="_blank" rel="noopener">{{ svc.review_ticket }}</a>{% else %}{{ svc.review_ticket }}{% endif %}{% else %}<span class="small text-muted">not linked: look it up on the help desk by the service's name</span>{% endif %}</td>
+                        <td>{% if svc.access_project_name %}{{ svc.access_project_name }}<br>{% endif %}<code class="small">{{ svc.access_project_id }}</code></td>
                         <td class="text-nowrap">
-                            <button class="btn btn-xs btn-success review-svc" data-name="{{ svc.name }}" data-url="{{ svc.link_url }}" data-decision="approve">Approve</button>
-                            <button class="btn btn-xs btn-outline-danger review-svc" data-name="{{ svc.name }}" data-decision="reject">Reject</button>
+                            <button class="btn btn-xs btn-success review-svc" data-name="{{ svc.name }}" data-url="{{ svc.link_url }}" data-ticket="{{ svc.review_ticket or '' }}" data-decision="approve">Approve</button>
+                            {% if svc.status != 'rejected' %}<button class="btn btn-xs btn-outline-danger review-svc" data-name="{{ svc.name }}" data-decision="reject">Reject</button>{% endif %}
                         </td>
                     </tr>
                     {% endfor %}
@@ -87,8 +143,9 @@
         </div>
         <div id="review-error" class="alert alert-danger d-none m-2 py-2 small"></div>
         <div class="card-footer small text-muted">
-            Open the web address and check that it is the service it claims to be before approving.
-            An approved link is listed for members of its service project.
+            Before approving, check that the security review ticket is resolved and that the web
+            address is the service it claims to be. An approved web service is listed for members of
+            its service project.
         </div>
     </div>
 </div>
@@ -116,7 +173,7 @@
                         <td><a href="/available_services/{{ svc.name }}">{{ svc.display_name }}</a></td>
                         <td>{{ svc.owner.username }}</td>
                         <td>
-                            <span class="badge bg-secondary me-1">{{ {'fabric_token': 'FABRIC nodes', 'link': 'Website link'}.get(svc.auth_mode, svc.auth_mode) }}</span>
+                            <span class="badge bg-secondary me-1">{{ {'fabric_token': 'Node Service', 'link': 'Web Service'}.get(svc.auth_mode, svc.auth_mode) }}</span>
                             {% if svc.auth_mode == 'link' %}
                                 <a href="{{ svc.link_url }}" target="_blank" rel="noopener" class="small">{{ svc.link_url }}</a>
                             {% elif svc.nodes_json %}
@@ -128,7 +185,9 @@
                             {% endif %}
                         </td>
                         <td>
-                            {% if svc.status == 'pending' %}
+                            {% if svc.status == 'requested' %}
+                                <span class="badge bg-warning">Requested</span>
+                            {% elif svc.status == 'pending' %}
                                 <span class="badge bg-warning">Waiting for approval</span>
                             {% elif svc.status == 'rejected' %}
                                 <span class="badge bg-danger">Rejected</span>
@@ -139,11 +198,32 @@
                             {% endif %}
                         </td>
                         <td>{{ svc.created_at.strftime('%Y-%m-%d') if svc.created_at else '' }}</td>
-                        <td>
+                        <td class="text-nowrap">
+                            {% if svc.auth_mode == 'link' and svc.status != 'requested' %}
+                            <button class="btn btn-xs btn-outline-primary" type="button" data-bs-toggle="collapse"
+                                    data-bs-target="#change-url-{{ svc.id }}">Change web address</button>
+                            {% endif %}
                             <button class="btn btn-xs btn-outline-danger admin-delete-svc"
                                     data-name="{{ svc.name }}">Delete</button>
                         </td>
                     </tr>
+                    {% if svc.auth_mode == 'link' and svc.status != 'requested' %}
+                    <tr class="collapse" id="change-url-{{ svc.id }}">
+                        <td colspan="6" class="bg-light">
+                            <form class="change-url row g-2 p-2" data-name="{{ svc.name }}" data-current="{{ svc.link_url or '' }}">
+                                <div class="col-md-6"><label class="form-label small mb-0">New web address</label>
+                                    <input name="link_url" type="url" class="form-control form-control-sm" placeholder="https://" required></div>
+                                <div class="col-md-3"><label class="form-label small mb-0">Review ticket</label>
+                                    <input name="review_ticket" class="form-control form-control-sm" placeholder="e.g. ABC-123"></div>
+                                <div class="col-md-3 d-flex align-items-end">
+                                    <button class="btn btn-sm btn-primary" type="submit">Change it</button></div>
+                                <div class="col-12 small text-muted">Only after the address change was reviewed on the help desk
+                                    (owners ask with Request address change). It is live at once.
+                                    <span class="change-url-error text-danger"></span></div>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endif %}
                     {% endfor %}
                 </tbody>
             </table>
@@ -263,16 +343,61 @@ document.querySelectorAll('.toggle-role-btn').forEach(btn => {
 
 document.querySelectorAll('.review-svc').forEach(btn => {
     btn.addEventListener('click', async () => {
+        if (btn.dataset.decision === 'reject' &&
+            !confirm(`Reject "${btn.dataset.name}"? It is no longer listed; you can approve it later.`)) return;
         const resp = await fetch(`/admin/services/${encodeURIComponent(btn.dataset.name)}/review`, {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({decision: btn.dataset.decision, link_url: btn.dataset.url})
+            body: JSON.stringify({decision: btn.dataset.decision, link_url: btn.dataset.url,
+                                  review_ticket: btn.dataset.ticket})
         });
         if (resp.ok) { window.location.reload(); return; }
         const data = await resp.json().catch(() => ({}));
         const note = document.getElementById('review-error');
         note.textContent = data.error || 'That did not work. Please reload the page and try again.';
         note.classList.remove('d-none');
+    });
+});
+
+document.querySelectorAll('form.complete-request').forEach(form => {
+    // The address of the page follows the name until it is typed in
+    const title = form.elements.title, address = form.elements.service_name;
+    let typed = false;
+    address.addEventListener('input', () => { typed = true; });
+    title.addEventListener('input', () => {
+        if (!typed) address.value = title.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
+    });
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const body = Object.fromEntries(new FormData(form).entries());
+        const resp = await fetch(`/admin/web_requests/${encodeURIComponent(form.dataset.name)}/complete`, {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+        });
+        if (resp.ok) { window.location.reload(); return; }
+        const data = await resp.json().catch(() => ({}));
+        form.querySelector('.complete-error').textContent = data.error || 'That did not work. Please reload the page.';
+    });
+});
+
+document.querySelectorAll('.reject-request').forEach(btn => {
+    btn.addEventListener('click', async () => {
+        if (!confirm('Reject this web service request? It is removed and its project is free again.')) return;
+        const resp = await fetch(`/admin/web_requests/${encodeURIComponent(btn.dataset.name)}/reject`, {method: 'POST'});
+        if (resp.ok) window.location.reload();
+    });
+});
+
+document.querySelectorAll('form.change-url').forEach(form => {
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const body = Object.fromEntries(new FormData(form).entries());
+        body.current_link_url = form.dataset.current;   // the address shown on this page
+        const resp = await fetch(`/admin/services/${encodeURIComponent(form.dataset.name)}/link_url`, {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+        });
+        if (resp.ok) { window.location.reload(); return; }
+        const data = await resp.json().catch(() => ({}));
+        form.querySelector('.change-url-error').textContent = data.error || 'That did not work. Please reload the page.';
     });
 });
 

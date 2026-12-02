@@ -83,8 +83,8 @@ netplan (see SETUP.md).
                     ┌──────────────┐  ┌──────────────────────┐
                     │  /login       │  │  /available_services  │
                     │  Sign in      │  │  Gallery (no auth)    │
-                    │  Checks       │  │  Click card ────┐     │
-                    │  PORTAL_PROJECT│ └─────────────────│─────┘
+                    │  Reads their  │  │  Click card ────┐     │
+                    │  projects     │  └─────────────────│─────┘
                     └──────┬────────┘                    │
                            │ OK                          ▼
                            ▼                 ┌──────────────────────────┐
@@ -121,14 +121,15 @@ netplan (see SETUP.md).
 - No link to `/token_test` (for testing; opened by its address), where a FABRIC service token can be pasted to log in.
 - Accepts either the full JSON blob from the FABRIC portal (containing `id_token`, `refresh_token`, etc.) or just the `id_token` string.
 - `POST /auth/login` (used by `/token_test`) validates the token against FABRIC UIS (see §6).
-- **Success** → session set. Members of `PORTAL_PROJECT_ID` go to `/register_service`; others go to `/available_services` (they can use services but not register them).
+- **Success** → session set. Owners of a service project go to `/register_service`; others go to `/available_services` (they can use services; Register shows them how to request a service project).
 
 ### 4.3 Widget Builder (`/register_service`)
 Author required. Four areas:
-1. **What kind of service is it?**: App on my FABRIC nodes, or Website link (with a URL field). A website link is always saved with `status = 'pending'` (an admin's own too) and listed only after an admin approves it on the Admin page (`POST /admin/services/<name>/review`, decision `approve` or `reject`); changing its web address makes it pending again. See §6.1.
-2. **Service Details**: service name (free text, `services.title`, up to 80 characters), the address of its page (`services.name`: lowercase letters, numbers and hyphens; filled in from the name as the author types, editable, fixed after registration), description (one line, shown on the card), an optional longer **About this service** text (`services.details`, plain text up to 4000 characters, shown on the service's page), icon color, and the service project (one, chosen by name from the service projects the author owns, leads or created; the portal refuses any other, for both kinds of service and for admins too. A service registered earlier with several projects keeps them until its project is changed). For node services also slice nodes (multi; FABnetv6 or FABNetv4 address).
-3. **Widget** (node services): one Input Form widget, GET or POST, with configurable input and output fields. Its endpoint (the path on the node) defaults to `/api/service_config`, the generated app's path, and can be changed to an existing API's own path.
-4. **Flask App Preview** (node services): live-updating preview of the generated Flask code, with Copy button.
+1. **Service project** (step 1): one, chosen by name from the service projects the author owns; projects that already have a service are shown greyed out with its name (one service per project, `ONE_SERVICE_PER_PROJECT`; services that already share a project keep it). The database enforces it: table `service_project_claims` has at most one row per service (its key) and per project (unique), so of two registrations at the same moment the second is refused (409), and a project change updates the service's row in place, so changes at the same moment leave only the last one; it is filled in at startup from existing services (the oldest holds a shared project) and a deleted service frees its project. An author with no project that can take a new service (owns none, or each already has a service; admins too) gets no form: `/register_service` shows only a *Request a service project* button (`SERVICE_PROJECT_REQUEST_URL`, the FABRIC help desk) and *Refresh my projects* (`/auth/fabric/start`, which reads their projects again).
+2. **What kind of service is it?** (step 2): Node Service, or Web Service. A Web Service is only requested here: `POST /api/request_web_service` with the project saves a service with `status = 'requested'` (a placeholder address `web-request-<hex>`, no web address), which holds the project, and returns `review_form_url`, the help desk form (`WEB_SERVICE_REVIEW_URL`) with `summary`/`description` for pre-filling, or files the review itself when `JIRA_USER`/`JIRA_API_TOKEN` are set (`jira_client.py`, ticket in `services.review_ticket`). An admin adds it (`POST /admin/web_requests/<name>/complete`: address, name, web address, description; one statement that applies only while it is still requested) or rejects it (`.../reject`, deleted). Owners then edit details only: the web address cannot be changed in the portal (`update_service` refuses a different one); the edit page's *Request address change* opens the help desk form (`address_change_form_url`) pre-filled with the service and its current address; once reviewed, an admin applies it (`POST /admin/services/<name>/link_url` with the new address and the `current_link_url` shown, refused with 409 if it changed meanwhile).
+3. **Service details**: service name (free text, `services.title`, up to 80 characters), the address of its page (`services.name`: lowercase letters, numbers and hyphens; filled in from the name as the author types, editable, fixed after registration), description (one line, shown on the card), an optional longer **About this service** text (`services.details`, plain text up to 4000 characters, shown on the service's page), icon color, and the service project (one, chosen by name from the service projects the author owns, leads or created; the portal refuses any other, for both kinds of service and for admins too. A service registered earlier with several projects keeps them until its project is changed). For node services also slice nodes (multi; FABnetv6 or FABNetv4 address).
+4. **Widget** (node services): one Input Form widget, GET or POST, with configurable input and output fields. Its endpoint (the path on the node) defaults to `/api/service_config`, the generated app's path, and can be changed to an existing API's own path.
+5. **Flask App Preview** (node services): live-updating preview of the generated Flask code, with Copy button.
 
 Problems are shown on the field they belong to (red outline, message underneath, scrolled into view); the server names the field for address problems (`"field": "service_name"`). Choosing Website link hides the nodes, widget and preview areas.
 
@@ -182,6 +183,7 @@ CREATE TABLE services (
     owner_id                INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     auth_mode               TEXT NOT NULL DEFAULT 'fabric_token',  -- 'fabric_token' | 'link'
     link_url                TEXT,           -- website links only
+    review_ticket           TEXT,           -- website links only: help desk ticket of the security review
     access_project_id       TEXT,           -- legacy single project (first of the list)
     access_project_name     TEXT,           -- the project's name, saved when its owner registers or edits the service; shown on Request access
     allow_owner_email       BOOLEAN NOT NULL DEFAULT 0,  -- owner's choice: show "Email the service owner" on Request access
@@ -269,14 +271,14 @@ Access is decided from the identity:
 
 | Action | Rule |
 |---|---|
-| Register / edit services | member of `PORTAL_PROJECT_ID`, or admin; and owner, lead or creator of the service's (one) service project |
+| Register / edit services | owner, lead or creator of a service project (others are sent to request one), or admin; the service goes under one service project they own |
 | Use a node service | member of the service's project, an active FABRIC **service project** |
 | Register / edit a website link | as any service; it is listed only once approved, and a changed web address needs approval again |
 | Approve / reject a website link | admin (may be the admin's own link) |
-| Use a website link | member of the service's project (the website also has its own login) |
+| Use a website link | member of the service's project (the website also checks FABRIC sign-in itself) |
 
 `project_ids` comes from the user's FABRIC roles (`/people/<uuid>`) and is only
-used for `PORTAL_PROJECT_ID`. `service_projects` is the user's active projects
+shown on `/token_test`. `service_projects` is the user's active projects
 of type `service` (`/projects?person_uuid=<uuid>`), each as `{uuid, name, owner}`;
 `owner` is true if FABRIC reports the user as the project's owner, lead or
 creator (`memberships.is_owner / is_lead / is_creator`), and only then may they
@@ -464,7 +466,7 @@ Widget endpoints are validated at registration: they must be plain paths startin
 | `GET /available_services/<name>` | None (token gate) | Service page (404 for a link that is not approved, except for its owner and admins) |
 | `GET/POST /available_services/<name>/proxy/<widget_id>` | Service session | Proxy to backend |
 | `GET /admin` | Admin | Admin dashboard, with the website links waiting for approval |
-| `POST /admin/services/<name>/review` | Admin | Approve or reject a website link (`decision`: `approve` / `reject`; an approval names the `link_url` the admin was shown and is refused with 409 if it has changed) |
+| `POST /admin/services/<name>/review` | Admin | Approve or reject a website link (`decision`: `approve` / `reject`; an approval names the `link_url` and `review_ticket` the admin was shown and is refused with 409 if either has changed) |
 | `POST /admin/users/<id>/toggle_active` | Admin | Enable/disable user |
 | `POST /admin/users/<id>/set_role` | Admin | Change user role |
 | `GET /admin/auth_log` | Admin | Auth log viewer |
@@ -508,7 +510,7 @@ Service authors need the following on their slice nodes:
 - **Gateway isolation** — the gateway accepts calls only from the portal's IP with the shared secret, and forwards only to FABnetv6 and FABNetv4 addresses (`GATEWAY_ALLOWED_TARGETS`). It holds no user data.
 - **No header leakage** — browser cookies and headers are never forwarded to service nodes; they receive only the user's service token and identity.
 - **User tokens** — kept server-side in `user_tokens` / `service_tokens`, never in the session cookie; deleted at logout and expired with the session (4 h). FABRIC tokens may expire sooner; nodes then return 401 and the user logs in again.
-- **Website links** — their URLs must be `http(s)://`; pages open them with `rel="noopener"`. A link is listed only after an admin approved its web address. Approval checks the address and sets the status in one database statement, and an owner's address change always writes `pending`, so an approval can never apply to an address the admin was not shown.
+- **Website links** — their URLs must be `http(s)://`; pages open them with `rel="noopener"`. A link is listed only after an admin approved its web address. Approval checks the address and sets the status in one database statement, and an owner's change of address or review ticket always writes `pending`, so an approval can never apply to an address or ticket the admin was not shown.
 - **Who may register** — a service can only be registered under a service project its author owns, leads or created (read from FABRIC at sign-in), one project per service.
 - **Project membership** — consumers can only use services whose project is one of their FABRIC service projects.
 - **Ownership checks** — edit/delete service endpoints verify `owner_id == session user_id` (or admin role).

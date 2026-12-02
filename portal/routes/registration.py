@@ -1,14 +1,18 @@
 import ipaddress
 import json
 import re
+import secrets
 from datetime import datetime
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlencode
 
 from sqlalchemy.orm.attributes import flag_modified
 from flask import Blueprint, request, jsonify, session, redirect, render_template, current_app, url_for
 
+import jira_client
 from access import author_page, author_api
-from models import Service, User, SERVICE_AUTH_MODES, db
+from sqlalchemy.exc import IntegrityError
+
+from models import Service, ServiceProjectClaim, User, SERVICE_AUTH_MODES, db
 from template_generator import generate_flask_template
 
 registration_bp = Blueprint('registration', __name__)
@@ -23,6 +27,17 @@ MAX_TITLE_LENGTH = 80
 MAX_DETAILS_LENGTH = 4000   # the longer "About this service" text
 # Widget endpoints are paths on the service node, e.g. /api/service_config or /v1/measure
 ENDPOINT_RE = re.compile(r'^/[A-Za-z0-9_\-./]+$')
+# Help desk ticket of a web service's security review, e.g. ABC-123
+TICKET_RE = re.compile(r'\b([A-Z][A-Z0-9_]{1,19}-[0-9]{1,9})\b')
+
+
+def _review_ticket(value):
+    """The ticket number in what the owner typed: the number itself or a link to the
+    ticket (".../browse/ABC-123"; for a customer portal link, its last part). None if there is none."""
+    if not isinstance(value, str):
+        return None
+    found = TICKET_RE.findall(value.strip().upper())
+    return found[-1] if found else None
 
 
 def _owned_service_projects():
@@ -48,7 +63,36 @@ def _validate_projects(access_project_ids, service):
     owned = {p['uuid'] for p in _owned_service_projects()}
     if project not in owned and project != service.access_project_id:
         return "Choose a service project that you own."
+    # One service per service project. A service keeps the project it has (some
+    # registered before this rule share one); choosing another needs a free one.
+    if project != service.access_project_id and current_app.config['ONE_SERVICE_PER_PROJECT']:
+        other = _service_using_project(project, service)
+        if other:
+            return (f"The service project already has a service, {other.display_name}. Each service "
+                    "project has one service: choose another project or request a new one.")
     return None
+
+
+def _service_using_project(project, service=None):
+    """The service (other than `service`) that belongs to `project`, or None."""
+    query = Service.query.filter(db.or_(Service.access_project_id == project,
+                                        Service.access_project_ids_json.contains(f'"{project}"')))
+    if service is not None and service.id is not None:
+        query = query.filter(Service.id != service.id)
+    return query.first()
+
+
+def _used_projects(service=None):
+    """{project uuid: service name} for the service projects the user owns that already
+    have a service (other than `service`): the form offers them greyed out."""
+    used = {}
+    if not current_app.config['ONE_SERVICE_PER_PROJECT']:
+        return used
+    for p in _owned_service_projects():
+        other = _service_using_project(p['uuid'], service)
+        if other:
+            used[p['uuid']] = other.display_name
+    return used
 
 
 def _set_project(service, access_project_ids):
@@ -56,8 +100,21 @@ def _set_project(service, access_project_ids):
     rule keeps all its projects for as long as its first project is left unchanged:
     an edit of something else must not take access away from the others."""
     if access_project_ids[0] != service.access_project_id or not _current_projects(service):
-        # First project also goes in the legacy single-value column
+        # Take the new project (one service per project): the service's one claim is
+        # changed in place, so it never holds two. The claim's unique project refuses
+        # a project another service took meanwhile.
+        if not current_app.config['ONE_SERVICE_PER_PROJECT']:
+            service.project_claim = None
+        elif service.project_claim is not None:
+            service.project_claim.project_id = access_project_ids[0]
+            # Always written, even if it already reads as this project: a request that
+            # read the service earlier may load a claim another one changed since, and
+            # its save must put service and claim on the same project.
+            flag_modified(service.project_claim, 'project_id')
+        else:
+            service.project_claim = ServiceProjectClaim(project_id=access_project_ids[0])
         service.access_project_id = access_project_ids[0]
+        flag_modified(service, 'access_project_id')
         service.access_project_ids_json = json.dumps(access_project_ids)
         service.access_project_name = None
     # Keep the project's name, to show to people who are not members of it (they
@@ -129,34 +186,23 @@ def _apply_service_input(service, data):
         return f"The text about the service can be at most {MAX_DETAILS_LENGTH} characters."
     title = title.strip()
     if auth_mode == 'link':
-        # Website link: no nodes and no widget; the website has its own login.
-        # An owner of a service project may ask for one under that project; it is
-        # listed once an admin has approved the web address. An admin's own link
-        # needs a project and that approval too.
-        url = (data.get('link_url') or '').strip()
-        error = _validate_link_url(url)
-        if error:
-            return error
-        # Like every service it belongs to a service project the author owns
+        # Web services are asked for with request_web_service and added by an admin
+        # from the security review. Their owner then edits the descriptive fields;
+        # the web address is changed only on request, through the help desk.
+        if service.id is None or service.auth_mode != 'link':
+            return ("A web service is requested, not registered: choose Web Service and "
+                    "click Request web service.")
+        if service.status == 'requested':
+            return "This web service is waiting for its security review; an admin adds its details."
+        url = data.get('link_url')
+        if url is not None and url.strip() != (service.link_url or ''):
+            return ("The web address cannot be changed here: use Request address change to ask "
+                    "for it on the FABRIC help desk.")
         access_project_ids = data.get('access_project_ids') or []
         error = _validate_projects(access_project_ids, service)
         if error:
             return error
         _set_project(service, access_project_ids)
-        # Every link is approved explicitly on the Admin page, an admin's own too
-        if not (service.auth_mode == 'link' and service.status == 'active' and service.link_url == url):
-            # New, or its web address changed: an admin has to look at it (again)
-            service.status = 'pending'
-            # Always written, even if it was already 'pending' when read: an admin
-            # may be approving the old address at this very moment, and that
-            # approval must not carry over to the new one.
-            if service.id is not None:
-                flag_modified(service, 'status')
-        service.link_url = url
-        service.node_ipv6 = None
-        service.node_port = None
-        service.nodes_json = None
-        service.canvas_json = '[]'
     else:
         nodes = data.get('nodes', [])
         widgets = data.get('widgets', [])
@@ -167,6 +213,7 @@ def _apply_service_input(service, data):
             return error
         # First node / project also go in the legacy single-value columns
         service.link_url = None
+        service.review_ticket = None
         _set_project(service, access_project_ids)
         service.node_ipv6 = nodes[0]['ipv6']
         service.node_port = int(nodes[0]['port'])
@@ -184,6 +231,139 @@ def _apply_service_input(service, data):
     return None
 
 
+PROJECT_TAKEN = ("The service project already has a service: another one was registered "
+                 "under it just now. Choose another project or request a new one.")
+
+
+def _commit_service():
+    """Commit; False if another service took the project in the meantime."""
+    try:
+        db.session.commit()
+        return True
+    except IntegrityError:
+        db.session.rollback()
+        return False
+
+
+def _review_text(service):
+    """(summary, description) of the security review a web service needs now: for a
+    request, or for a change of web address. None if it needs none."""
+    base = request.host_url.rstrip('/')
+    project = f"{service.access_project_name or 'service project'} ({service.access_project_id})"
+    owner = service.owner
+    requester = f"{owner.username} <{owner.email or 'no email'}> (FABRIC {owner.fabric_uuid})" if owner else '-'
+    if service.status == 'requested':
+        return (f"Web service request: {service.access_project_name or service.access_project_id}",
+                "\n".join([
+                    "Request for a Web Service on the FABRIC Service Marketplace.",
+                    f"Service project: {project}",
+                    f"Requested by: {requester}",
+                    f"Request: {service.name}",
+                    "",
+                    "Please give the service's name, web address and a short description.",
+                    f"Admins add it to the Marketplace once reviewed: {base}/admin",
+                ]))
+    if service.status == 'pending' and service.auth_mode == 'link':
+        return (f"Security review: {service.display_name}",
+                "\n".join([
+                    f"Service: {service.display_name}",
+                    f"Web address: {service.link_url}",
+                    f"Service project: {project}",
+                    f"Marketplace page: {base}/available_services/{service.name}",
+                ]))
+    return None
+
+
+def _file_review(service):
+    """With a help desk account set up: file the review the service needs now.
+    Returns (ticket or None, error or None)."""
+    if not jira_client.enabled():
+        return None, None
+    summary, description = _review_text(service)
+    owner = service.owner or User.query.get(service.owner_id)
+    return jira_client.create_review_request(summary, description,
+                                             on_behalf_of=owner.email if owner else None)
+
+
+def review_form_url(service):
+    """The help desk's security review form for the review a web service needs now
+    (a request, or a change of web address), with what the portal knows in its
+    address for pre-filling. None when it needs none or the portal files reviews."""
+    form = current_app.config['WEB_SERVICE_REVIEW_URL']
+    text = _review_text(service) if form and service.auth_mode == 'link' else None
+    if not text or jira_client.enabled():
+        return None
+    query = urlencode({"summary": text[0], "description": text[1]})
+    return f"{form}{'&' if '?' in form else '?'}{query}"
+
+
+def address_change_form_url(service):
+    """The help desk's security review form for moving a web service to a new web
+    address. Owners cannot change the address in the portal: the change is asked for
+    and reviewed on the help desk, and the address changed once approved."""
+    form = current_app.config['WEB_SERVICE_REVIEW_URL']
+    if not form or service.auth_mode != 'link':
+        return None
+    base = request.host_url.rstrip('/')
+    owner = service.owner
+    description = "\n".join([
+        f"Change of web address of the Web Service {service.display_name} on the FABRIC Service Marketplace.",
+        f"Current address: {service.link_url}",
+        "New address: (please give it here)",
+        f"Service project: {service.access_project_name or ''} ({service.access_project_id})",
+        f"Requested by: {owner.username if owner else '-'} <{(owner.email if owner else '') or 'no email'}>",
+        f"Marketplace page: {base}/available_services/{service.name}",
+    ])
+    query = urlencode({"summary": f"Web address change: {service.display_name}", "description": description})
+    return f"{form}{'&' if '?' in form else '?'}{query}"
+
+
+def _request_name():
+    """The address of a web service request until an admin gives it its own."""
+    while True:
+        name = f"web-request-{secrets.token_hex(4)}"
+        if not Service.query.filter_by(name=name).first():
+            return name
+
+
+@registration_bp.route('/api/request_web_service', methods=['POST'])
+@author_api
+def request_web_service():
+    """
+    Ask for a web service under a service project: one click. Saves the request
+    (which takes the project) and returns the security review form to open, or
+    files the review when the portal has a help desk account. The name, web address
+    and description go in the review; an admin adds them (admin.complete_request).
+    """
+    data = request.json or {}
+    service = Service(name=_request_name(), owner_id=session['portal_user']['id'],
+                      auth_mode='link', status='requested', canvas_json='[]', description='')
+    access_project_ids = data.get('access_project_ids') or []
+    error = _validate_projects(access_project_ids, service)
+    if error:
+        return jsonify({"error": error}), 400
+    _set_project(service, access_project_ids)
+    service.title = f"Web service request ({service.access_project_name or 'service project'})"
+    service.owner = User.query.get(service.owner_id)
+    ticket, error = _file_review(service)
+    if error:
+        db.session.rollback()   # setting the owner may have added it to the session
+        return jsonify({"error": error}), 502
+    service.review_ticket = ticket
+    db.session.add(service)
+    if not _commit_service():
+        return jsonify({"error": PROJECT_TAKEN}), 409
+    return jsonify({"name": service.name, "status": service.status, "review_ticket": ticket,
+                    "review_form_url": review_form_url(service),
+                    "url": url_for('registration.register_success', service_name=service.name)}), 201
+
+
+@registration_bp.app_context_processor
+def _review_form_helper():
+    # Pages that list web services waiting for approval link to their review form
+    return {'review_form_url': review_form_url}
+
+
 def _template_for(service):
     """The Flask app the author runs on their nodes, or None for website links."""
     if service.auth_mode == 'link':
@@ -199,7 +379,13 @@ def _template_for(service):
 @registration_bp.route('/register_service')
 @author_page
 def register_service_page():
-    return render_template('register_service.html')
+    # Without a service project that can take a new service there is nothing to fill
+    # in: show how to request one instead of the form (admins too)
+    used = _used_projects()
+    owned = _owned_service_projects()
+    if not [p for p in owned if p['uuid'] not in used]:
+        return render_template('not_author.html', all_used=bool(owned)), 403
+    return render_template('register_service.html', used_projects=used)
 
 
 @registration_bp.route('/api/register_service', methods=['POST'])
@@ -228,9 +414,9 @@ def register_service():
     error = _apply_service_input(service, data)
     if error:
         return jsonify({"error": error}), 400
-
     db.session.add(service)
-    db.session.commit()
+    if not _commit_service():
+        return jsonify({"error": PROJECT_TAKEN}), 409
 
     return jsonify({
         "status": service.status,
@@ -281,13 +467,17 @@ def edit_service_page(service_name):
         'icon_color': service.icon_color or '#3B82F6',
         'auth_mode': service.auth_mode,
         'link_url': service.link_url or '',
+        'status': service.status,
+        'review_ticket': service.review_ticket or '',
         'nodes': json.loads(service.nodes_json) if service.nodes_json else [],
         'access_project_ids': projects,
         'widgets': json.loads(service.canvas_json),
     }
     return render_template('register_service.html',
                            edit_mode=True,
-                           service_data=service_data)
+                           service_data=service_data,
+                           address_change_form_url=address_change_form_url(service),
+                           used_projects=_used_projects(service))
 
 
 @registration_bp.route('/api/update_service', methods=['POST'])
@@ -307,7 +497,8 @@ def update_service():
         db.session.rollback()
         return jsonify({"error": error}), 400
     service.updated_at = datetime.utcnow()
-    db.session.commit()
+    if not _commit_service():
+        return jsonify({"error": PROJECT_TAKEN}), 409
 
     return jsonify({"message": "Service updated.", "status": service.status,
                     "url": f"/available_services/{service_name}"}), 200
@@ -320,4 +511,5 @@ def register_success(service_name):
     nodes = json.loads(service.nodes_json) if service.nodes_json else []
     return render_template('register_success.html',
                            service=service, nodes=nodes,
+                           review_form_url=review_form_url(service),
                            flask_template=_template_for(service))

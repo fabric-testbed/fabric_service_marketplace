@@ -8,6 +8,7 @@ from flask_wtf.csrf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
+import jira_client
 from models import db, User
 
 csrf = CSRFProtect()
@@ -24,6 +25,7 @@ def _upgrade_database():
         'details': 'TEXT',
         'access_project_name': 'VARCHAR',
         'allow_owner_email': 'BOOLEAN NOT NULL DEFAULT 0',
+        'review_ticket': 'VARCHAR',
     }
     with db.engine.begin() as conn:
         for name, ddl in new_columns.items():
@@ -31,6 +33,20 @@ def _upgrade_database():
                 conn.execute(db.text(f'ALTER TABLE services ADD COLUMN {name} {ddl}'))
         conn.execute(db.text("UPDATE services SET auth_mode = 'fabric_token' "
                              "WHERE auth_mode NOT IN ('fabric_token', 'link')"))
+        # One service per project. A table from before it was keyed by the service is
+        # rebuilt (its rows are filled in again just below).
+        claims = db.metadata.tables['service_project_claims']
+        pk = db.inspect(conn).get_pk_constraint('service_project_claims')['constrained_columns']
+        if pk != ['service_id']:
+            claims.drop(conn)
+            claims.create(conn)
+        # Every project with a service is held by one of them (the oldest, where
+        # several already share it). Safe to run at every start.
+        conn.execute(db.text(
+            "INSERT OR IGNORE INTO service_project_claims (project_id, service_id) "
+            "SELECT access_project_id, MIN(id) FROM services "
+            "WHERE access_project_id IS NOT NULL AND access_project_id != '' "
+            "GROUP BY access_project_id"))
 
 
 def create_app():
@@ -106,7 +122,11 @@ def create_app():
     def inject_user():
         return {'current_user': session.get('portal_user'),
                 'current_year': datetime.now().year,
-                'access_help_url': app.config['ACCESS_HELP_URL']}
+                'access_help_url': app.config['ACCESS_HELP_URL'],
+                'service_project_request_url': app.config['SERVICE_PROJECT_REQUEST_URL'],
+                'web_service_review_url': app.config['WEB_SERVICE_REVIEW_URL'],
+                'jira_ticket_url': app.config['JIRA_TICKET_URL'],
+                'review_ticket_auto': jira_client.enabled()}
 
     # Create tables, and add columns introduced after a database was created
     with app.app_context():

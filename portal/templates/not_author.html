@@ -1,18 +1,38 @@
 {% extends "base.html" %}
-{% block title %}Not authorized - FABRIC Service Marketplace{% endblock %}
+{% block title %}Request a service project - FABRIC Service Marketplace{% endblock %}
 {% block content %}
 <div class="row justify-content-center mt-5">
-    <div class="col-md-6">
-        <div class="alert alert-warning">
-            <h5>You can't register services yet</h5>
-            <p>
-                Registering services is limited to members of the FABRIC Service Marketplace
-                project. Request to join it on the FABRIC portal, then log out and log in again.
-                You can still <a href="/available_services">browse and use services</a>.
+    <div class="col-md-7">
+        <div class="alert alert-warning" id="no-service-project">
+            {% if all_used %}
+            <h5>Each of your service projects already has a service</h5>
+            <p class="mb-2">
+                A service project has one service. To register another service, request a new service
+                project first, or change an existing service on <a href="/my_services">My Services</a>:
             </p>
-            <a class="btn btn-primary btn-sm" href="{{ project_url }}" target="_blank" rel="noopener">
-                Request to join the project &#8599;
+            {% else %}
+            <h5>You do not own any service project</h5>
+            <p class="mb-2">
+                Every FABRIC service belongs to a service project, and only its owner can register the
+                service. Request a service project first:
+            </p>
+            {% endif %}
+            <ol class="mb-3">
+                <li>Request a service project on the FABRIC help desk. Give it the service's name and say
+                    what the service does.</li>
+                <li>Once it is approved, refresh your projects here and register your service.</li>
+            </ol>
+            {% if service_project_request_url %}
+            <a class="btn btn-primary btn-sm" href="{{ service_project_request_url }}" target="_blank" rel="noopener">
+                Request a service project &#8599;
             </a>
+            {% endif %}
+            {% if current_user and current_user.signed_in_with == 'fabric' %}
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('auth.fabric_login_start', next=request.path) }}">Refresh my projects</a>
+            {% else %}
+            <span class="small text-muted ms-1">Once it is approved, log out and log in again.</span>
+            {% endif %}
+            <p class="mt-3 mb-0 small">You can still <a href="/available_services">browse and use services</a>.</p>
         </div>
     </div>
 </div>

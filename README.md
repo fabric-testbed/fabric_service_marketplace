@@ -66,21 +66,33 @@ holds the other's address:
 `sudo FLASK_APP=app.py venv/bin/flask check-gateway` (in `portal/`) checks the
 URL, TLS cert, IP allowlist and secret in one call.
 
+## Registering a FABRIC service
+
+1. **Service project.** Every service belongs to one FABRIC service project, and
+   only an owner (or lead, or creator) of that project can register it. Each
+   service project has one service (`PORTAL_ONE_SERVICE_PER_PROJECT`). Authors
+   who own none request one on the FABRIC help desk (the form links to it,
+   `PORTAL_SERVICE_PROJECT_REQUEST_URL`), then refresh their projects.
+2. **Kind of service:** a **Node Service** or a **Web Service** (below).
+3. **Details:** name, description, and for node services the nodes and widget.
+
+A Web Service is **requested** in one click: the owner picks the service project
+and clicks **Request web service**, which saves the request and opens the FABRIC
+help desk's security review form (or files the review itself, with a help desk
+account: `PORTAL_JIRA_USER`, `PORTAL_JIRA_API_TOKEN`). The name, web address and
+description go in the review. Once it is done an admin adds the service from the
+Admin page, owned by the requester. Its owner edits everything but the web
+address; **Request address change** opens the help desk's review form instead,
+and an admin applies the reviewed address on the Admin page.
+
 ## Two kinds of service
 
-A service is registered by an owner (or lead, or creator) of a FABRIC service
-project, under that one project. It is either an app on the author's FABRIC
-nodes, or a link to an existing website (for example a service with its own
-login or token page). A website link is saved as *Waiting for approval* and is
-listed only after an admin has checked its web address and approved it on the
-Admin page; this applies to admins' own links too.
-
-| | **App on my FABRIC nodes** (`fabric_token`) | **Website link** (`link`, approved by an admin) |
+| | **Node Service** (`fabric_token`) | **Web Service** (`link`, security review, approved by an admin) |
 |---|---|---|
-| Use when | The service runs on the author's slice VMs | Already a website with its own login or tokens |
-| Who checks the user | The portal (login and service project membership); optionally also the node (checks the token with FABRIC, on by default) | The portal shows the link to members of the service project only; the website does its own login |
+| Use when | The service runs on the author's slice VMs | Already a website behind FABRIC sign-in (FABRIC account or token) |
+| Who checks the user | The portal (login and service project membership); optionally also the node (checks the token with FABRIC, on by default) | The portal shows the link to members of the service project only; the website checks the user's FABRIC sign-in itself |
 | Node receives | `Authorization: Bearer <user's FABRIC service token>` + `X-Fabric-User-Uuid/Name` | — (not proxied) |
-| Registered by | an owner of the service project: name, project, nodes (FABnetv6 or FABNetv4 address), widget. Listed at once | an owner of the service project: name, project, web address. Listed after an admin approves it |
+| Registered by | an owner of the service project: name, project, nodes (FABnetv6 or FABNetv4 address), widget. Listed at once | an owner of the service project requests it (project only); an admin adds name, web address and description from the security review |
 | Author runs | the generated `app.py` (built from the form), `service_node/example_app.py`, or their own existing API (any path) | nothing |
 | Usable without the portal | Yes, from any VM on the same FABnet: `curl -H "Authorization: Bearer $FABRIC_TOKEN" http://[node]:8080/...` | Yes, it's a website |
 | Health check | `GET /health` on the node, no token needed | — |
@@ -102,7 +114,7 @@ FABRIC login cookie. The portal does the rest:
 ```
 Sign in with FABRIC ──► FABRIC login cookie (vouch-proxy + CILogon)
                           ├─ FABRIC user service: who is this? their projects
-                          ├─ in PORTAL_PROJECT_ID (portal.env)?    → may register services
+                          ├─ owner of a service project?           → may register services
                           ├─ their active SERVICE projects         → the services they see and may use
                           └─ session started
 
@@ -138,7 +150,7 @@ button is disabled.
 
 `https://<portal>/token_test` (not linked from any page; open it by its address)
 works without the sign-in. Paste a FABRIC service token from the FABRIC portal:
-it shows the user, **all** their projects (the portal project is marked), their
+it shows the user, **all** their projects, their
 service projects, whether they may register services, and which services they
 can use, without saving anything. Then click **Log in with this token**; that
 token is what service nodes receive.

@@ -5,7 +5,7 @@ Every login method ends by calling login_with_fabric_token(token). Given a valid
 FABRIC token, it does the rest: looks up the user and ALL their projects with
 FABRIC, decides what they may do, keeps the token for service nodes, and
 starts the session:
-  - PORTAL_PROJECT_ID member -> can register services
+  - owner of a service project -> can register services
   - member of a service's allowed projects -> can use that service
 
 Two ways to log in:
@@ -23,6 +23,7 @@ Two ways to log in:
 Either way the user may use the services whose allowed projects include one of
 their FABRIC service projects.
 """
+import time
 from urllib.parse import urlencode
 
 from flask import (Blueprint, request, jsonify, session, redirect,
@@ -77,8 +78,9 @@ def _start_session(identity, signed_in_with):
         'project_ids': project_ids,
         # [{"uuid", "name"}]: the projects that give access to services
         'service_projects': list(identity.get('service_projects', [])),
-        'can_register': can_register(project_ids, user.role),
+        'can_register': can_register(identity.get('service_projects'), user.role),
         'signed_in_with': signed_in_with,
+        'projects_read_at': time.time(),   # see proxy._refresh_memberships
     }
     if identity.get('token'):
         token_store.save(user.id, identity['token'])
@@ -212,9 +214,8 @@ def token_test():
         "name": identity['name'], "uuid": identity['uuid'], "email": identity['email'],
         "project_ids": identity['project_ids'],
         "service_projects": identity['service_projects'],
-        "portal_project_id": current_app.config['PORTAL_PROJECT_ID'],
         "role": role,
-        "can_register": can_register(identity['project_ids'], role),
+        "can_register": can_register(identity['service_projects'], role),
         "usable_services": usable,
     }), 200
 

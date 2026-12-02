@@ -3,10 +3,33 @@
 {% block content %}
 <div class="row justify-content-center mt-4">
     <div class="col-md-8">
+        {% if service.status == 'requested' %}
+        <div class="alert alert-warning">
+            <h4 class="alert-heading">Web service requested</h4>
+            <p>Your request for a web service under <strong>{{ service.access_project_name or service.access_project_id }}</strong> is saved.
+                {% if service.review_ticket %}
+                Its security review was filed on the FABRIC help desk: <strong>{{ service.review_ticket }}</strong>.
+                {% elif review_form_url %}
+                The security review form of the FABRIC help desk opened in a new tab: give the service's
+                name, web address and description there and submit it. If it did not open:
+                <a href="{{ review_form_url }}" target="_blank" rel="noopener" class="alert-link">open the security review form</a>.
+                {% endif %}
+            </p>
+            <p class="mb-0">An admin adds the service once the review is done; you will find it on
+                <a href="/my_services" class="alert-link">My Services</a>.</p>
+        </div>
+        {% else %}
         {% if service.status == 'pending' %}
         <div class="alert alert-warning">
             <h4 class="alert-heading">Request sent for approval</h4>
-            <p>An admin will check the web address of <strong>{{ service.display_name }}</strong>.
+            <p>An admin will check the security review
+                {% if service.review_ticket %}(<strong>{{ service.review_ticket }}</strong>){% endif %}
+                and the web address of <strong>{{ service.display_name }}</strong>.
+                {% if review_form_url %}
+                The security review form of the FABRIC help desk opened in a new tab: fill it in and
+                submit it there. If it did not open:
+                <a href="{{ review_form_url }}" target="_blank" rel="noopener" class="alert-link">open the security review form</a>.
+                {% endif %}
                 Once approved, it is listed for members of your service project. Until then only you
                 and the admins can see its page:</p>
         {% else %}
@@ -26,7 +49,7 @@
             <strong>Nothing to install.</strong>
             The portal lists your service and links users to
             <a href="{{ service.link_url }}" target="_blank" rel="noopener">{{ service.link_url }}</a>.
-            Your service handles its own login.
+            Users sign in there with their FABRIC account; your service checks it.
         </div>
         {% else %}
         <div class="alert alert-info mt-4">
@@ -69,6 +92,7 @@
                 Go to Service Page
             </a>
         </div>
+        {% endif %}
     </div>
 </div>
 {% endblock %}
