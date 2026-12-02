@@ -435,6 +435,11 @@ then `sudo bash restart.sh`.
   with a button to request one. Ownership is read from FABRIC at sign-in, so someone newly made an
   owner logs out and signs in again.
 - A **Web Service** is listed only after an admin approves it.
+- Project memberships are read from FABRIC at login and again before a service
+  call once they are older than `PORTAL_MEMBERSHIP_REFRESH_SECONDS` (default
+  300), so someone removed from a service project loses access within that time.
+- A token pasted on `/token_test` is only passed to services of the project it
+  was made for.
 - Every service is listed. The ones a user cannot use yet are marked
   **Request access**; the service's page links to its project on the
   FABRIC portal (`FABRIC_PORTAL_URL`), where the user asks to join. After being

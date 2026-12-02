@@ -10,33 +10,69 @@ gives them access to this service, issued by the Credential Manager.
 Website links are not proxied; the portal only links to them.
 """
 import json
+import time
 
-from flask import Blueprint, request, jsonify, session
+from flask import Blueprint, request, jsonify, session, current_app
 
 import credmgr_client
 import gateway_client
 import token_store
 from access import current_user, service_project_for
-from fabric_auth import vouch_cookies
+from access import can_register
+from fabric_auth import (vouch_cookies, fetch_fabric_identity, fetch_fabric_identity_from_cookies,
+                         token_projects)
 from models import Service, UsageLog, db
 from routes.services import _allowed_projects
 
 proxy_bp = Blueprint('proxy', __name__)
 
 
+def _refresh_memberships(user):
+    """
+    Project memberships are read from FABRIC at login. Before a token is passed on,
+    read them again if they are older than MEMBERSHIP_REFRESH_SECONDS, so someone
+    removed from a service project cannot keep using its services (and the tokens
+    kept for it) for the rest of their session. Returns an error or None.
+    """
+    max_age = current_app.config['MEMBERSHIP_REFRESH_SECONDS']
+    if time.time() - user.get('projects_read_at', 0) < max_age:
+        return None
+    if user.get('signed_in_with') == 'fabric':
+        identity, error = fetch_fabric_identity_from_cookies(vouch_cookies(request.cookies))
+    else:
+        identity, error = fetch_fabric_identity(token_store.get() or '')
+    if error or identity['uuid'] != user['uuid']:
+        return "Your FABRIC sign-in has expired. Please log out and log in again."
+    user['project_ids'] = list(identity.get('project_ids', []))
+    user['service_projects'] = list(identity.get('service_projects', []))
+    user['can_register'] = can_register(user['service_projects'], user.get('role'))
+    user['projects_read_at'] = time.time()
+    session['portal_user'] = user
+    session.modified = True
+    token_store.forget_service_tokens_except({p['uuid'] for p in user['service_projects']})
+    return None
+
+
 def _service_token(service):
     """The FABRIC service token to pass to this service's nodes. Returns (token, error)."""
     user = current_user()
+    error = _refresh_memberships(user)
+    if error:
+        return None, error
     project_id = service_project_for(user, _allowed_projects(service))
     if not project_id:
         return None, "You are not a member of this service's FABRIC service project."
     if user.get('signed_in_with') == 'fabric':
         return credmgr_client.service_token(user, project_id, vouch_cookies(request.cookies),
                                             service.name)
-    # Logged in on the token test page: pass on the token that was pasted
+    # Logged in on the token test page: pass on the token that was pasted, but only to
+    # a service of the project it was made for (it must not reach another project's nodes)
     token = token_store.get()
     if not token:
         return None, "This service needs your FABRIC token. Please log out and log in again."
+    if project_id not in token_projects(token):
+        return None, ("The token you logged in with is for another project. Log in with a token "
+                      "for this service's project, or sign in with FABRIC.")
     return token, None
 
 

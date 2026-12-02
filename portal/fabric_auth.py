@@ -9,15 +9,26 @@ from flask import current_app
 from models import User, AuthLog, db
 
 
-def token_scope(token):
-    """The token's "scope" claim ('service', 'resource', ...), or None if unreadable.
-    Reads the claims without checking the signature: FABRIC checks that afterwards."""
+def _token_claims(token):
+    """The token's claims, read without checking the signature (FABRIC checks the
+    token itself), or {} if unreadable."""
     try:
         payload = token.split('.')[1]
         claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
-        return claims.get('scope')
+        return claims if isinstance(claims, dict) else {}
     except (IndexError, ValueError, AttributeError):
-        return None
+        return {}
+
+
+def token_scope(token):
+    """The token's "scope" claim ('service', 'resource', ...), or None if unreadable."""
+    return _token_claims(token).get('scope')
+
+
+def token_projects(token):
+    """The UUIDs of the projects a FABRIC token was made for (its "projects" claim)."""
+    projects = _token_claims(token).get('projects') or []
+    return {p.get('uuid') if isinstance(p, dict) else p for p in projects if p} - {None}
 
 
 def check_token_scope(token):

@@ -93,6 +93,10 @@ class Config:
     # nodes, one per service project, for users who signed in with FABRIC.
     CREDMGR_URL = os.environ.get('FABRIC_CREDMGR_URL', 'https://cm.fabric-testbed.net').rstrip('/')
     SERVICE_TOKEN_HOURS = int(os.environ.get('PORTAL_SERVICE_TOKEN_HOURS', '4'))
+    # How old the user's project memberships (read from FABRIC at login) may be when
+    # they call a service; older ones are read again, so someone removed from a
+    # service project loses access within this time. 0 = read them on every call.
+    MEMBERSHIP_REFRESH_SECONDS = int(os.environ.get('PORTAL_MEMBERSHIP_REFRESH_SECONDS', '300'))
     # Only projects of this type give access to services (their tokens have scope "service")
     SERVICE_PROJECT_TYPE = os.environ.get('PORTAL_SERVICE_PROJECT_TYPE', 'service').strip()
 

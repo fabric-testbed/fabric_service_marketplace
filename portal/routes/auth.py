@@ -23,6 +23,7 @@ Two ways to log in:
 Either way the user may use the services whose allowed projects include one of
 their FABRIC service projects.
 """
+import time
 from urllib.parse import urlencode
 
 from flask import (Blueprint, request, jsonify, session, redirect,
@@ -79,6 +80,7 @@ def _start_session(identity, signed_in_with):
         'service_projects': list(identity.get('service_projects', [])),
         'can_register': can_register(identity.get('service_projects'), user.role),
         'signed_in_with': signed_in_with,
+        'projects_read_at': time.time(),   # see proxy._refresh_memberships
     }
     if identity.get('token'):
         token_store.save(user.id, identity['token'])

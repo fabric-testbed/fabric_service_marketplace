@@ -117,10 +117,10 @@ def portal(gateway, fabric_uis, tmp_path_factory):
 USER_IDS = {u['name']: u['uuid'] for u in fabric_uis_standin.USERS}
 
 
-def login(client, user_name):
-    """Log in by pasting a FABRIC service token; return the landing path."""
+def login(client, user_name, project=CONSUMER_PROJECT):
+    """Log in by pasting a FABRIC service token (made for `project`); return the landing path."""
     client.post('/auth/logout')
-    resp = client.post('/auth/login', json={'id_token': make_token(USER_IDS[user_name])})
+    resp = client.post('/auth/login', json={'id_token': make_token(USER_IDS[user_name], project=project)})
     assert resp.status_code == 200, resp.json
     return resp.json['next']
 
@@ -1933,3 +1933,49 @@ def test_admin_changes_a_web_address_after_review(portal, service):
     consumer = portal.test_client()
     login(consumer, 'TestConsumer')
     assert b'href="https://example.org/after"' in consumer.get('/available_services/readdressed').data
+
+
+# ── Security review fixes ──
+
+def test_old_unchecked_service_update_is_gone(portal, service):
+    """PUT /api/services/<name> wrote the project and node address without any checks."""
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    resp = owner.put('/api/services/echo-svc', json={'access_project_id': 'someone-elses-project',
+                                                      'node_ipv6': '2001:db8::1', 'node_port': 1})
+    assert resp.status_code == 405
+    from models import Service
+    with portal.app_context():
+        svc = Service.query.filter_by(name='echo-svc').one()
+        assert svc.access_project_id == CONSUMER_PROJECT and svc.node_ipv6 != '2001:db8::1'
+
+
+def test_pasted_token_only_reaches_services_of_its_project(portal, service):
+    """A token pasted on /token_test is made for one project: it must not be passed to a
+    service of another project the user is also in."""
+    from fabric_uis_standin import SECOND_SERVICE_PROJECT
+    client = portal.test_client()
+    login(client, 'TestTwoProjects', project=SECOND_SERVICE_PROJECT)
+    assert b'Echo GET' in client.get('/available_services/echo-svc').data   # a member of its project
+    resp = client.get('/available_services/echo-svc/proxy/w1')
+    assert resp.status_code == 401 and 'another project' in resp.json['error']
+    login(client, 'TestTwoProjects', project=CONSUMER_PROJECT)
+    client.get('/available_services/echo-svc')
+    # Passed on (whether the echo node answers depends on earlier tests)
+    assert client.get('/available_services/echo-svc/proxy/w1').status_code != 401
+
+
+def test_removed_member_loses_access_without_logging_out(portal, service, monkeypatch):
+    """Memberships are read again before a token is passed on (here on every call):
+    someone removed from the service project cannot keep calling its service."""
+    client = portal.test_client()
+    login(client, 'TestConsumer')
+    client.get('/available_services/echo-svc')
+    with portal_config(portal, MEMBERSHIP_REFRESH_SECONDS=0):
+        assert client.get('/available_services/echo-svc/proxy/w1').status_code != 401   # passed on
+        consumer = next(u for u in fabric_uis_standin.USERS if u['name'] == 'TestConsumer')
+        monkeypatch.setitem(consumer, 'project_ids', [])
+        resp = client.get('/available_services/echo-svc/proxy/w1')
+        assert resp.status_code == 401 and 'not a member' in resp.json['error']
+        with client.session_transaction() as s:
+            assert s['portal_user']['service_projects'] == []
