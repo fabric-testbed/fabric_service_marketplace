@@ -1717,7 +1717,7 @@ def test_one_service_per_project_holds_under_concurrent_registrations(portal, mo
         # Deleting the service hands the project back
         assert owner.delete('/api/services/race-first').status_code == 200
         with portal.app_context():
-            assert ServiceProjectClaim.query.get(CONSUMER_PROJECT) is None
+            assert ServiceProjectClaim.query.filter_by(project_id=CONSUMER_PROJECT).first() is None
             assert Service.query.filter_by(name='race-first').first() is None
 
 
@@ -1731,6 +1731,45 @@ def test_startup_gives_each_project_with_services_one_holder(portal):
         _upgrade_database()
         oldest = (Service.query.filter_by(access_project_id=CONSUMER_PROJECT)
                   .order_by(Service.id).first())
-        assert ServiceProjectClaim.query.get(CONSUMER_PROJECT).service_id == oldest.id
+        assert ServiceProjectClaim.query.filter_by(project_id=CONSUMER_PROJECT).one().service_id == oldest.id
         _upgrade_database()   # again: no change, no error
         assert ServiceProjectClaim.query.count() >= 1
+
+
+def test_project_changes_at_the_same_moment_leave_one_claim(portal, monkeypatch):
+    """Two edits moving the same service to different projects, both read before either
+    saves (two database sessions): the service ends up holding one project, the last
+    one saved, and the project it left is free again."""
+    from sqlalchemy.orm import Session
+    from models import Service, ServiceProjectClaim, db
+    import routes.registration as registration
+    from fabric_uis_standin import SECOND_SERVICE_PROJECT, RESEARCH_PROJECT
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    with portal_config(portal, ONE_SERVICE_PER_PROJECT=True):
+        with portal.app_context():
+            ServiceProjectClaim.query.delete()
+            db.session.commit()
+        monkeypatch.setattr(registration, '_service_using_project', lambda project, service=None: None)
+        moving = dict(NODE_SERVICE, service_name='moving-svc', access_project_ids=[CONSUMER_PROJECT])
+        assert owner.post('/api/register_service', json=moving).status_code == 201
+
+        with portal.app_context():
+            first, second = Session(db.engine), Session(db.engine)
+            try:
+                svc_a = first.query(Service).filter_by(name='moving-svc').one()
+                svc_b = second.query(Service).filter_by(name='moving-svc').one()
+                # What _set_project does in each request, both from the same starting point
+                for svc, project in ((svc_a, SECOND_SERVICE_PROJECT), (svc_b, RESEARCH_PROJECT)):
+                    svc.project_claim.project_id = project
+                    svc.access_project_id = project
+                first.commit()
+                second.commit()
+            finally:
+                first.close()
+                second.close()
+            svc = Service.query.filter_by(name='moving-svc').one()
+            claims = ServiceProjectClaim.query.filter_by(service_id=svc.id).all()
+            assert [c.project_id for c in claims] == [svc.access_project_id] == [RESEARCH_PROJECT]
+            for freed in (CONSUMER_PROJECT, SECOND_SERVICE_PROJECT):
+                assert ServiceProjectClaim.query.filter_by(project_id=freed).first() is None

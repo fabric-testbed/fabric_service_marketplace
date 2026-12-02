@@ -99,12 +99,15 @@ def _set_project(service, access_project_ids):
     rule keeps all its projects for as long as its first project is left unchanged:
     an edit of something else must not take access away from the others."""
     if access_project_ids[0] != service.access_project_id or not _current_projects(service):
-        # Hand back the project it held and take the new one (one service per project).
-        # The claim's primary key refuses a project another service took meanwhile.
-        for claim in list(service.project_claims):
-            service.project_claims.remove(claim)
-        if current_app.config['ONE_SERVICE_PER_PROJECT']:
-            service.project_claims.append(ServiceProjectClaim(project_id=access_project_ids[0]))
+        # Take the new project (one service per project): the service's one claim is
+        # changed in place, so it never holds two. The claim's unique project refuses
+        # a project another service took meanwhile.
+        if not current_app.config['ONE_SERVICE_PER_PROJECT']:
+            service.project_claim = None
+        elif service.project_claim is not None:
+            service.project_claim.project_id = access_project_ids[0]
+        else:
+            service.project_claim = ServiceProjectClaim(project_id=access_project_ids[0])
         service.access_project_id = access_project_ids[0]
         service.access_project_ids_json = json.dumps(access_project_ids)
         service.access_project_name = None

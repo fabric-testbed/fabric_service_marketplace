@@ -33,8 +33,15 @@ def _upgrade_database():
                 conn.execute(db.text(f'ALTER TABLE services ADD COLUMN {name} {ddl}'))
         conn.execute(db.text("UPDATE services SET auth_mode = 'fabric_token' "
                              "WHERE auth_mode NOT IN ('fabric_token', 'link')"))
-        # One service per project: every project with a service is held by one of them
-        # (the oldest, where several already share it). Safe to run at every start.
+        # One service per project. A table from before it was keyed by the service is
+        # rebuilt (its rows are filled in again just below).
+        claims = db.metadata.tables['service_project_claims']
+        pk = db.inspect(conn).get_pk_constraint('service_project_claims')['constrained_columns']
+        if pk != ['service_id']:
+            claims.drop(conn)
+            claims.create(conn)
+        # Every project with a service is held by one of them (the oldest, where
+        # several already share it). Safe to run at every start.
         conn.execute(db.text(
             "INSERT OR IGNORE INTO service_project_claims (project_id, service_id) "
             "SELECT access_project_id, MIN(id) FROM services "
