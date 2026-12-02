@@ -38,7 +38,6 @@ def admin_dashboard():
         # Web services from before requests waiting for approval, and rejected ones
         pending=[svc for svc in services if svc.auth_mode == 'link' and svc.status in ('pending', 'rejected')],
         requests=[svc for svc in services if svc.status == 'requested'],
-        address_changes=[svc for svc in services if svc.pending_link_url and svc.status != 'requested'],
         active=health.statuses(current_app._get_current_object(), services),
         recent_auth=recent_auth,
         recent_usage=recent_usage
@@ -137,32 +136,6 @@ def reject_request(service_name):
     db.session.commit()
     if not deleted:
         return jsonify({"error": "This request was added or withdrawn meanwhile. Reload the page."}), 409
-    return jsonify({"ok": True})
-
-
-@admin_bp.route('/admin/services/<service_name>/address_change', methods=['POST'])
-@admin_required
-def review_address_change(service_name):
-    """Approve or reject a web service's new web address. The decision is about the
-    address the admin was shown: if the owner asked for another one since, it fails."""
-    service = Service.query.filter_by(name=service_name, auth_mode='link').first_or_404()
-    data = request.json or {}
-    decision = data.get('decision')
-    if decision not in ('approve', 'reject'):
-        return jsonify({"error": "Invalid decision"}), 400
-    shown = data.get('link_url') or ''
-    query = Service.query.filter_by(id=service.id, pending_link_url=shown)
-    if decision == 'approve':
-        values = {'link_url': shown, 'status': 'active',
-                  'review_ticket': db.func.coalesce(Service.pending_review_ticket, Service.review_ticket)}
-    else:
-        values = {}
-    values.update({'pending_link_url': None, 'pending_review_ticket': None})
-    changed = query.update(values, synchronize_session=False)
-    db.session.commit()
-    if not changed:
-        return jsonify({"error": "The requested address changed after you opened this page. "
-                                 "Reload the page and check it again."}), 409
     return jsonify({"ok": True})
 
 

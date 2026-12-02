@@ -587,50 +587,6 @@ async function requestWebService() {
     }
 }
 
-// ── Web address change (edit page of a web service): reviewed before it goes live ──
-
-document.getElementById('address-change-btn')?.addEventListener('click', () => {
-    document.getElementById('address-change-box').classList.remove('d-none');
-    document.getElementById('svc-new-link-url').focus();
-});
-
-document.getElementById('address-change-send')?.addEventListener('click', async () => {
-    clearFieldErrors();
-    const input = document.getElementById('svc-new-link-url');
-    const result = document.getElementById('address-change-result');
-    const url = input.value.trim();
-    if (!/^https?:\/\/./.test(url)) { fieldError(input, 'Enter the new web address, starting with https://'); return; }
-    const tab = openReviewTab();
-    try {
-        const resp = await fetch(`/api/services/${encodeURIComponent(window.SERVICE_DATA.name)}/address_change`, {
-            method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({link_url: url})
-        });
-        const data = await resp.json();
-        if (!resp.ok) {
-            if (tab) tab.close();
-            fieldError(input, data.error || 'The request did not go through.');
-            return;
-        }
-        const opened = showReviewForm(tab, data.review_form_url);
-        result.replaceChildren();
-        result.append('New address requested: ' + data.pending_link_url + '. ');
-        if (data.review_ticket) {
-            result.append('Its security review was filed on the FABRIC help desk: ' + data.review_ticket + '.');
-        } else if (data.review_form_url) {
-            const link = document.createElement('a');
-            link.href = data.review_form_url; link.target = '_blank'; link.rel = 'noopener';
-            link.textContent = 'security review form';
-            result.append(opened ? 'Fill in the ' : 'Open the ', link, opened ? ' that opened in a new tab and submit it.' : ' and submit it.');
-        }
-        document.getElementById('address-change-box').classList.add('d-none');
-        input.value = '';
-    } catch (e) {
-        if (tab) tab.close();
-        fieldError(input, 'Could not reach the portal. Please check your connection and try again.');
-    }
-});
-
 document.getElementById('register-btn').addEventListener('click', async () => {
     const errorDiv = document.getElementById('register-error');
     clearFieldErrors();

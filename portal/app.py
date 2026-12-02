@@ -26,8 +26,6 @@ def _upgrade_database():
         'access_project_name': 'VARCHAR',
         'allow_owner_email': 'BOOLEAN NOT NULL DEFAULT 0',
         'review_ticket': 'VARCHAR',
-        'pending_link_url': 'VARCHAR',
-        'pending_review_ticket': 'VARCHAR',
     }
     with db.engine.begin() as conn:
         for name, ddl in new_columns.items():

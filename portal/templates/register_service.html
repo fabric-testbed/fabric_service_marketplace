@@ -56,21 +56,13 @@
                     <label class="form-label" for="svc-link-url">Web address of the service</label>
                     <div class="input-group">
                         <input type="url" id="svc-link-url" class="form-control" readonly>
-                        <button type="button" class="btn btn-outline-primary" id="address-change-btn">Request address change</button>
+                        {% if address_change_form_url %}
+                        <a class="btn btn-outline-primary" id="address-change-btn" href="{{ address_change_form_url }}" target="_blank" rel="noopener">Request address change</a>
+                        {% endif %}
                     </div>
-                    <div class="form-text">Changes only after a security review: the current address stays live until an admin approves the new one.</div>
-                    {% if service_data.pending_link_url %}
-                    <div class="small mt-1" id="pending-address">New address waiting for review: <strong>{{ service_data.pending_link_url }}</strong></div>
-                    {% endif %}
-                    <div class="d-none mt-2" id="address-change-box">
-                        <label class="form-label small mb-0" for="svc-new-link-url">New web address</label>
-                        <div class="input-group">
-                            <input type="url" id="svc-new-link-url" class="form-control" placeholder="https://new-address.example.org">
-                            <button type="button" class="btn btn-primary" id="address-change-send">Request review</button>
-                        </div>
-                        <div class="form-text">{% if review_ticket_auto %}The portal files the security review on the FABRIC help desk.{% else %}The security review form of the FABRIC help desk opens in a new tab: fill it in and submit it there.{% endif %}</div>
-                    </div>
-                    <div class="small mt-2" id="address-change-result"></div>
+                    <div class="form-text">The web address cannot be changed here. Request address change opens the
+                        FABRIC help desk's security review form: give the new address there. It is changed once
+                        the review is approved.</div>
                     {% else %}
                     <div class="alert alert-info mb-0 py-2 small" id="review-form-note">
                         <strong>One click.</strong> Choose its service project above and click <strong>Request web

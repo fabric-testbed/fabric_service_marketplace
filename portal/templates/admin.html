@@ -112,38 +112,6 @@
 </div>
 {% endif %}
 
-<!-- New web addresses that owners asked for: the current one stays live meanwhile -->
-{% if address_changes %}
-<div class="card mb-4 border-warning" id="address-changes">
-    <div class="card-header"><strong>Web address changes</strong> ({{ address_changes|length }})</div>
-    <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-sm mb-0 align-middle">
-                <thead>
-                    <tr><th>Service</th><th>Current address</th><th>New address</th><th>Security review</th><th>Decision</th></tr>
-                </thead>
-                <tbody>
-                    {% for svc in address_changes %}
-                    <tr>
-                        <td><a href="/available_services/{{ svc.name }}">{{ svc.display_name }}</a>
-                            <div class="small text-muted">{{ svc.owner.username }}</div></td>
-                        <td class="small"><a href="{{ svc.link_url }}" target="_blank" rel="noopener">{{ svc.link_url }}</a></td>
-                        <td class="small"><a href="{{ svc.pending_link_url }}" target="_blank" rel="noopener">{{ svc.pending_link_url }}</a></td>
-                        <td class="small">{% if svc.pending_review_ticket %}{% if jira_ticket_url %}<a href="{{ jira_ticket_url }}{{ svc.pending_review_ticket }}" target="_blank" rel="noopener">{{ svc.pending_review_ticket }}</a>{% else %}{{ svc.pending_review_ticket }}{% endif %}{% else %}On the help desk: search for the service's name{% endif %}</td>
-                        <td class="text-nowrap">
-                            <button class="btn btn-xs btn-success address-change" data-name="{{ svc.name }}" data-url="{{ svc.pending_link_url }}" data-decision="approve">Approve</button>
-                            <button class="btn btn-xs btn-outline-danger address-change" data-name="{{ svc.name }}" data-url="{{ svc.pending_link_url }}" data-decision="reject">Reject</button>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <div id="address-change-error" class="alert alert-danger d-none m-2 py-2 small"></div>
-    </div>
-</div>
-{% endif %}
-
 <!-- Web services from before requests, waiting for approval, and rejected ones (they can be approved after all) -->
 {% if pending %}
 <div class="card mb-4 border-warning">
@@ -393,22 +361,6 @@ document.querySelectorAll('.reject-request').forEach(btn => {
         if (!confirm('Reject this web service request? It is removed and its project is free again.')) return;
         const resp = await fetch(`/admin/web_requests/${encodeURIComponent(btn.dataset.name)}/reject`, {method: 'POST'});
         if (resp.ok) window.location.reload();
-    });
-});
-
-document.querySelectorAll('.address-change').forEach(btn => {
-    btn.addEventListener('click', async () => {
-        if (btn.dataset.decision === 'reject' &&
-            !confirm(`Reject the new address of "${btn.dataset.name}"? The current address stays.`)) return;
-        const resp = await fetch(`/admin/services/${encodeURIComponent(btn.dataset.name)}/address_change`, {
-            method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({decision: btn.dataset.decision, link_url: btn.dataset.url})
-        });
-        if (resp.ok) { window.location.reload(); return; }
-        const data = await resp.json().catch(() => ({}));
-        const note = document.getElementById('address-change-error');
-        note.textContent = data.error || 'That did not work. Please reload the page and try again.';
-        note.classList.remove('d-none');
     });
 });
 

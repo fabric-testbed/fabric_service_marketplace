@@ -188,7 +188,7 @@ def _apply_service_input(service, data):
     if auth_mode == 'link':
         # Web services are asked for with request_web_service and added by an admin
         # from the security review. Their owner then edits the descriptive fields;
-        # the web address only changes through a review (request_address_change).
+        # the web address is changed only on request, through the help desk.
         if service.id is None or service.auth_mode != 'link':
             return ("A web service is requested, not registered: choose Web Service and "
                     "click Request web service.")
@@ -196,8 +196,8 @@ def _apply_service_input(service, data):
             return "This web service is waiting for its security review; an admin adds its details."
         url = data.get('link_url')
         if url is not None and url.strip() != (service.link_url or ''):
-            return ("The web address changes only after a security review: use Request address "
-                    "change.")
+            return ("The web address cannot be changed here: use Request address change to ask "
+                    "for it on the FABRIC help desk.")
         access_project_ids = data.get('access_project_ids') or []
         error = _validate_projects(access_project_ids, service)
         if error:
@@ -263,18 +263,6 @@ def _review_text(service):
                     "Please give the service's name, web address and a short description.",
                     f"Admins add it to the Marketplace once reviewed: {base}/admin",
                 ]))
-    if service.pending_link_url:
-        return (f"Web address change: {service.display_name}",
-                "\n".join([
-                    f"Change of web address of the Web Service {service.display_name} on the "
-                    "FABRIC Service Marketplace.",
-                    f"Current address: {service.link_url}",
-                    f"New address: {service.pending_link_url}",
-                    f"Service project: {project}",
-                    f"Requested by: {requester}",
-                    f"Marketplace page: {base}/available_services/{service.name}",
-                    f"Admins approve it once reviewed: {base}/admin",
-                ]))
     if service.status == 'pending' and service.auth_mode == 'link':
         return (f"Security review: {service.display_name}",
                 "\n".join([
@@ -306,6 +294,27 @@ def review_form_url(service):
     if not text or jira_client.enabled():
         return None
     query = urlencode({"summary": text[0], "description": text[1]})
+    return f"{form}{'&' if '?' in form else '?'}{query}"
+
+
+def address_change_form_url(service):
+    """The help desk's security review form for moving a web service to a new web
+    address. Owners cannot change the address in the portal: the change is asked for
+    and reviewed on the help desk, and the address changed once approved."""
+    form = current_app.config['WEB_SERVICE_REVIEW_URL']
+    if not form or service.auth_mode != 'link':
+        return None
+    base = request.host_url.rstrip('/')
+    owner = service.owner
+    description = "\n".join([
+        f"Change of web address of the Web Service {service.display_name} on the FABRIC Service Marketplace.",
+        f"Current address: {service.link_url}",
+        "New address: (please give it here)",
+        f"Service project: {service.access_project_name or ''} ({service.access_project_id})",
+        f"Requested by: {owner.username if owner else '-'} <{(owner.email if owner else '') or 'no email'}>",
+        f"Marketplace page: {base}/available_services/{service.name}",
+    ])
+    query = urlencode({"summary": f"Web address change: {service.display_name}", "description": description})
     return f"{form}{'&' if '?' in form else '?'}{query}"
 
 
@@ -347,36 +356,6 @@ def request_web_service():
     return jsonify({"name": service.name, "status": service.status, "review_ticket": ticket,
                     "review_form_url": review_form_url(service),
                     "url": url_for('registration.register_success', service_name=service.name)}), 201
-
-
-@registration_bp.route('/api/services/<service_name>/address_change', methods=['POST'])
-@author_api
-def request_address_change(service_name):
-    """The owner asks to move a web service to a new web address: saved as pending
-    (the current address stays live) and reviewed like a new web service."""
-    service = Service.query.filter_by(name=service_name).first_or_404()
-    if service.owner_id != session['portal_user']['id']:
-        return jsonify({"error": "You don't own this service."}), 403
-    if service.auth_mode != 'link' or service.status == 'requested':
-        return jsonify({"error": "Only a web service that has been added can change its address."}), 400
-    url = ((request.json or {}).get('link_url') or '').strip()
-    error = _validate_link_url(url)
-    if error:
-        return jsonify({"field": "link_url", "error": error}), 400
-    if url == service.link_url:
-        return jsonify({"field": "link_url", "error": "That is already its web address."}), 400
-    service.pending_link_url = url
-    # Always written: an admin may be deciding on an earlier new address right now
-    flag_modified(service, 'pending_link_url')
-    ticket, error = _file_review(service)
-    if error:
-        db.session.rollback()
-        return jsonify({"error": error}), 502
-    service.pending_review_ticket = ticket
-    flag_modified(service, 'pending_review_ticket')
-    db.session.commit()
-    return jsonify({"pending_link_url": url, "review_ticket": ticket,
-                    "review_form_url": review_form_url(service)}), 200
 
 
 @registration_bp.app_context_processor
@@ -489,7 +468,6 @@ def edit_service_page(service_name):
         'auth_mode': service.auth_mode,
         'link_url': service.link_url or '',
         'status': service.status,
-        'pending_link_url': service.pending_link_url or '',
         'review_ticket': service.review_ticket or '',
         'nodes': json.loads(service.nodes_json) if service.nodes_json else [],
         'access_project_ids': projects,
@@ -498,6 +476,7 @@ def edit_service_page(service_name):
     return render_template('register_service.html',
                            edit_mode=True,
                            service_data=service_data,
+                           address_change_form_url=address_change_form_url(service),
                            used_projects=_used_projects(service))
 
 

@@ -13,6 +13,7 @@ user's FABRIC token (fabric_token), and a website link (link, admins only).
 Run from the repo root:  python -m pytest tests -v
 """
 import contextlib
+import re
 import os
 import socket
 import subprocess
@@ -753,53 +754,31 @@ def test_web_service_request_can_be_rejected_or_withdrawn(portal):
     assert rejected not in owner.get('/my_services').get_data(as_text=True)
 
 
-def test_web_address_changes_only_after_a_review(portal, service):
+def test_web_address_cannot_be_changed_in_the_portal(portal, service):
+    """Owners edit everything but the web address; Request address change only opens
+    the help desk's review form, with the service and its current address filled in."""
     from urllib.parse import parse_qs, urlparse
-    from models import Service
-    owner = add_web_service(portal, 'moving-link', 'https://example.org/old', title='Moving Link')
+    owner = add_web_service(portal, 'fixed-link', 'https://example.org/fixed', title='Fixed Link')
+    body = {'service_name': 'fixed-link', 'title': 'Fixed Link', 'auth_mode': 'link',
+            'link_url': 'https://example.org/fixed', 'access_project_ids': [CONSUMER_PROJECT]}
+    resp = owner.post('/api/update_service', json=dict(body, description='new words', title='Renamed'))
+    assert resp.status_code == 200 and resp.json['status'] == 'active'
+    resp = owner.post('/api/update_service', json=dict(body, link_url='https://example.org/elsewhere'))
+    assert resp.status_code == 400 and 'Request address change' in resp.json['error']
+    # There is no way to change it in the portal
+    assert owner.post('/api/services/fixed-link/address_change',
+                      json={'link_url': 'https://example.org/elsewhere'}).status_code in (404, 405)
+
+    page = owner.get('/edit_service/fixed-link').get_data(as_text=True)
+    assert 'id="svc-link-url" class="form-control" readonly' in page
+    form = re.search(r'id="address-change-btn" href="([^"]+)"', page).group(1).replace('&amp;', '&')
+    assert form.startswith(portal.config['WEB_SERVICE_REVIEW_URL'] + '?')
+    query = parse_qs(urlparse(form).query)
+    assert query['summary'] == ['Web address change: Renamed']
+    assert 'Current address: https://example.org/fixed' in query['description'][0]
     consumer = portal.test_client()
     login(consumer, 'TestConsumer')
-
-    def ask(url, client=owner):
-        return client.post('/api/services/moving-link/address_change', json={'link_url': url})
-
-    # Refused: not a web address, the same one, someone else's service, a node service
-    for url in ('javascript:alert(1)', 'ftp://example.org', '', 'https://example.org/old'):
-        assert ask(url).status_code == 400, url
-    assert ask('https://example.org/new', client=consumer).status_code == 403
-    resp = owner.post('/api/services/echo-svc/address_change', json={'link_url': 'https://example.org/n'})
-    assert resp.status_code in (400, 403)
-
-    # Asked for: the review form opens; the old address stays live meanwhile
-    resp = ask('https://example.org/new')
-    assert resp.status_code == 200, resp.json
-    query = parse_qs(urlparse(resp.json['review_form_url']).query)
-    assert query['summary'] == ['Web address change: Moving Link']
-    assert 'https://example.org/old' in query['description'][0] and 'https://example.org/new' in query['description'][0]
-    assert b'href="https://example.org/old"' in consumer.get('/available_services/moving-link').data
-    assert 'New address waiting for review: https://example.org/new' in owner.get('/my_services').get_data(as_text=True)
-
-    admin = portal.test_client()
-    with as_admin(portal, admin, 'TestOutsider'):
-        assert 'Web address changes' in admin.get('/admin').get_data(as_text=True)
-        decide = lambda decision, url: admin.post('/admin/services/moving-link/address_change',
-                                                  json={'decision': decision, 'link_url': url})
-        assert decide('maybe', 'https://example.org/new').status_code == 400
-        # The owner asks for another address while the admin looks at the first: the
-        # decision is about the address shown, so it no longer applies
-        assert ask('https://example.org/newer').status_code == 200
-        assert decide('approve', 'https://example.org/new').status_code == 409
-        assert decide('approve', 'https://example.org/newer').status_code == 200
-    assert b'href="https://example.org/newer"' in consumer.get('/available_services/moving-link').data
-
-    # Rejected: the live address stays
-    assert ask('https://example.org/bad').status_code == 200
-    with as_admin(portal, admin, 'TestOutsider'):
-        assert admin.post('/admin/services/moving-link/address_change',
-                          json={'decision': 'reject', 'link_url': 'https://example.org/bad'}).status_code == 200
-    with portal.app_context():
-        svc = Service.query.filter_by(name='moving-link').one()
-        assert (svc.link_url, svc.pending_link_url, svc.status) == ('https://example.org/newer', None, 'active')
+    assert b'href="https://example.org/fixed"' in consumer.get('/available_services/fixed-link').data
 
 
 def test_link_service(portal):
@@ -1709,8 +1688,8 @@ def test_one_service_per_project(portal, service):
 # ── Web service security review filed on the FABRIC help desk ──
 
 def test_web_service_review_is_filed_on_the_help_desk(portal, fabric_uis):
-    """With a help desk account the portal files the reviews itself: for a request and
-    for a change of web address. No form opens."""
+    """With a help desk account the portal files the review of a request itself.
+    No form opens."""
     from models import Service
     jira = dict(JIRA_URL=fabric_uis, JIRA_USER=fabric_uis_standin.JIRA_USER,
                 JIRA_API_TOKEN=fabric_uis_standin.JIRA_TOKEN)
@@ -1740,17 +1719,6 @@ def test_web_service_review_is_filed_on_the_help_desk(portal, fabric_uis):
         with portal.app_context():
             assert Service.query.filter_by(name='filed-link').one().review_ticket == asked['review_ticket']
 
-        # A new web address: its own review, filed too; it becomes the service's review once approved
-        resp = owner.post('/api/services/filed-link/address_change', json={'link_url': 'https://example.org/moved'})
-        assert resp.status_code == 200 and resp.json['review_form_url'] is None
-        change_ticket = resp.json['review_ticket']
-        assert filed[-1]['requestFieldValues']['summary'] == 'Web address change: Filed Link'
-        with as_admin(portal, admin, 'TestOutsider'):
-            assert admin.post('/admin/services/filed-link/address_change', json={
-                'decision': 'approve', 'link_url': 'https://example.org/moved'}).status_code == 200
-        with portal.app_context():
-            assert Service.query.filter_by(name='filed-link').one().review_ticket == change_ticket
-
         # Not a help desk customer: filed by the portal's account instead
         fabric_uis_standin.JIRA_CUSTOMERS.discard('author@example.org')
         try:
@@ -1765,11 +1733,8 @@ def test_web_service_review_is_filed_on_the_help_desk(portal, fabric_uis):
             count = Service.query.count()
         resp = owner.post('/api/request_web_service', json={'access_project_ids': [CONSUMER_PROJECT]})
         assert resp.status_code == 502 and 'help desk' in resp.json['error']
-        resp = owner.post('/api/services/filed-link/address_change', json={'link_url': 'https://example.org/x'})
-        assert resp.status_code == 502
         with portal.app_context():
             assert Service.query.count() == count
-            assert Service.query.filter_by(name='filed-link').one().pending_link_url is None
 
 
 def test_one_service_per_project_holds_under_concurrent_registrations(portal, monkeypatch):

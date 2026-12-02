@@ -330,11 +330,9 @@ tokens. Nothing to install.
    project, owned by the requester. **Reject** removes the request and frees the
    project.
 3. **Afterwards.** The owner edits the name, description and other details
-   freely. The web address is read-only: **Request address change** asks for a
-   new one in one click, with its own review (the form opens, or the portal files
-   it). The current address stays live until an admin approves the new one under
-   **Web address changes**; an approval applies only to the address the admin
-   was shown.
+   freely. The web address cannot be changed in the portal: **Request address
+   change** opens the help desk's security review form, pre-filled with the
+   service and its current address, where the owner gives the new one.
 
 Web services from before requests that are still *Waiting for approval* are
 approved under "Web services waiting for approval", as before.
