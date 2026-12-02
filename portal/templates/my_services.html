@@ -38,6 +38,8 @@
                 <td>
                     {% if svc.status == 'pending' %}
                         <span class="badge bg-warning" title="Listed once an admin has approved its web address">Waiting for approval</span>
+                        {% set form_url = review_form_url(svc) %}
+                        {% if form_url %}<div class="small mt-1"><a href="{{ form_url }}" target="_blank" rel="noopener">Security review form</a></div>{% endif %}
                     {% elif svc.status == 'rejected' %}
                         <span class="badge bg-danger" title="An admin did not approve its web address. Edit it to ask again.">Rejected</span>
                     {% elif active[svc.id] %}

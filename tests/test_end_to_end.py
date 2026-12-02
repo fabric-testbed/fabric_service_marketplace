@@ -664,6 +664,17 @@ def test_owner_asks_for_a_link_and_an_admin_approves_it(portal, service):
     resp = owner.post('/api/update_service', json=dict(link, service_name='no-ticket-link',
                                                        link_url='https://example.org/new'))
     assert resp.json['review_form_url'] and resp.json['status'] == 'pending'
+    # My Services links to the form while it waits
+    assert 'Security review form' in owner.get('/my_services').get_data(as_text=True)
+    # Asking again after a rejection, same web address: a new review, the form opens again
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        assert admin.post('/admin/services/no-ticket-link/review', json={'decision': 'reject'}).status_code == 200
+    assert 'Security review form' not in owner.get('/my_services').get_data(as_text=True).split('no-ticket-link')[1][:600]
+    assert '"status": "rejected"' in owner.get('/edit_service/no-ticket-link').get_data(as_text=True)
+    resp = owner.post('/api/update_service', json=dict(link, service_name='no-ticket-link',
+                                                       link_url='https://example.org/new'))
+    assert resp.json['review_form_url'] and resp.json['status'] == 'pending'
 
     # The request is saved, waiting for approval
     resp = owner.post('/api/register_service', json=link)

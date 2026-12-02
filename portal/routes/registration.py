@@ -325,6 +325,12 @@ def review_form_url(service):
     return f"{form}{'&' if '?' in form else '?'}{query}"
 
 
+@registration_bp.app_context_processor
+def _review_form_helper():
+    # Pages that list web services waiting for approval link to their review form
+    return {'review_form_url': review_form_url}
+
+
 def _template_for(service):
     """The Flask app the author runs on their nodes, or None for website links."""
     if service.auth_mode == 'link':
@@ -428,6 +434,7 @@ def edit_service_page(service_name):
         'icon_color': service.icon_color or '#3B82F6',
         'auth_mode': service.auth_mode,
         'link_url': service.link_url or '',
+        'status': service.status,
         'review_ticket': service.review_ticket or '',
         'nodes': json.loads(service.nodes_json) if service.nodes_json else [],
         'access_project_ids': projects,

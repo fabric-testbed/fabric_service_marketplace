@@ -583,9 +583,11 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     // A web service needs a security review, filed on the help desk's form, which opens in
     // a new tab once the service is saved. The tab is opened now, while the click still
     // counts (browsers block tabs opened later), and pointed at the form after saving.
-    const oldUrl = isEdit && window.SERVICE_DATA ? window.SERVICE_DATA.link_url : null;
-    const reviewTab = authMode === 'link' && !window.REVIEW_TICKET_AUTO && (!isEdit || oldUrl !== linkUrl)
-        ? window.open('about:blank', '_blank') : null;
+    // Needed for a new web service, a new web address, and asking again after a rejection.
+    const old = isEdit ? (window.SERVICE_DATA || {}) : {};
+    const needsReview = authMode === 'link' && !window.REVIEW_TICKET_AUTO &&
+        (!isEdit || old.auth_mode !== 'link' || old.link_url !== linkUrl || old.status === 'rejected');
+    const reviewTab = needsReview ? window.open('about:blank', '_blank') : null;
     const btn = document.getElementById('register-btn');
     btn.disabled = true;
     btn.textContent = isEdit ? 'Updating...' : 'Registering...';
@@ -608,7 +610,10 @@ document.getElementById('register-btn').addEventListener('click', async () => {
         } else if (reviewTab) {
             reviewTab.close();
         }
-        if (resp.ok) {
+        if (resp.ok && data.review_form_url && (!reviewTab || reviewTab.closed)) {
+            // The tab was blocked (or not expected): the success page links to the form
+            window.location.href = `/register_service/success/${encodeURIComponent(serviceName)}`;
+        } else if (resp.ok) {
             window.location.href = isEdit ? '/my_services' : `/register_service/success/${encodeURIComponent(serviceName)}`;
         } else if (data.field === 'service_name') {
             fieldError(nameInput, data.error);
