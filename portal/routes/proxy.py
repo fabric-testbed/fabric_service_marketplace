@@ -70,7 +70,10 @@ def _service_token(service):
     token = token_store.get()
     if not token:
         return None, "This service needs your FABRIC token. Please log out and log in again."
-    if project_id not in token_projects(token):
+    # Any of the service's projects that the user is in will do (services from before
+    # the one-project rule may allow several)
+    mine = {p['uuid'] for p in user.get('service_projects', [])}
+    if not token_projects(token) & (set(_allowed_projects(service)) & mine):
         return None, ("The token you logged in with is for another project. Log in with a token "
                       "for this service's project, or sign in with FABRIC.")
     return token, None

@@ -13,6 +13,7 @@ user's FABRIC token (fabric_token), and a website link (link, admins only).
 Run from the repo root:  python -m pytest tests -v
 """
 import contextlib
+import json
 import re
 import os
 import socket
@@ -1979,3 +1980,26 @@ def test_removed_member_loses_access_without_logging_out(portal, service, monkey
         assert resp.status_code == 401 and 'not a member' in resp.json['error']
         with client.session_transaction() as s:
             assert s['portal_user']['service_projects'] == []
+
+
+def test_pasted_token_for_any_allowed_project_of_an_older_service(portal, service):
+    """A service from before the one-project rule may allow several projects: a pasted
+    token for any of them that the user is in is passed on."""
+    from fabric_uis_standin import SECOND_SERVICE_PROJECT
+    from models import Service, db
+    _register(portal, 'two-project-svc', 'GET', 8080)
+    with portal.app_context():
+        svc = Service.query.filter_by(name='two-project-svc').one()
+        svc.access_project_id = CONSUMER_PROJECT
+        svc.access_project_ids_json = json.dumps([CONSUMER_PROJECT, SECOND_SERVICE_PROJECT])
+        db.session.commit()
+    client = portal.test_client()
+    login(client, 'TestTwoProjects', project=SECOND_SERVICE_PROJECT)
+    client.get('/available_services/two-project-svc')
+    assert client.get('/available_services/two-project-svc/proxy/w1').status_code != 401
+    # A project the service does not allow is still refused
+    from fabric_uis_standin import RESEARCH_PROJECT
+    login(client, 'TestTwoProjects', project=RESEARCH_PROJECT)
+    client.get('/available_services/two-project-svc')
+    resp = client.get('/available_services/two-project-svc/proxy/w1')
+    assert resp.status_code == 401 and 'another project' in resp.json['error']
