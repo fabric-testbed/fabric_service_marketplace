@@ -27,7 +27,7 @@ from fabric_uis_standin import make_token
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRET = 'test-shared-secret'
-from fabric_uis_standin import PORTAL_PROJECT, CONSUMER_PROJECT  # noqa: E402
+from fabric_uis_standin import AUTHOR_RESEARCH_PROJECT, CONSUMER_PROJECT  # noqa: E402
 
 
 def _free_port(family=socket.AF_INET, host='127.0.0.1'):
@@ -97,7 +97,6 @@ def portal(gateway, fabric_uis, tmp_path_factory):
         FABRIC_UIS_URL=fabric_uis,
         FABRIC_CREDMGR_URL=fabric_uis,  # the stand-in also plays the Credential Manager
         PORTAL_SERVICE_NODE_NETWORK='::1/128',
-        PORTAL_PROJECT_ID=PORTAL_PROJECT,
         GATEWAY_URL=gateway,
         GATEWAY_SHARED_SECRET=SECRET,
         GATEWAY_TLS_VERIFY='false',
@@ -850,7 +849,7 @@ AUTHOR = '11111111-1111-1111-1111-111111111111'
 
 
 @pytest.mark.parametrize('user_uuid,can_register,projects', [
-    (AUTHOR, True, {PORTAL_PROJECT, CONSUMER_PROJECT}),  # full project list, not just one
+    (AUTHOR, True, {AUTHOR_RESEARCH_PROJECT, CONSUMER_PROJECT}),  # full project list, not just one
     (CONSUMER, False, {CONSUMER_PROJECT}),
 ])
 def test_login_with_fabric_token(portal, fabric_uis, user_uuid, can_register, projects):
@@ -906,7 +905,7 @@ def test_token_test_page(portal, fabric_uis):
 
     author_info = client.post('/api/token_test', json={'id_token': make_token(AUTHOR)}).json
     assert author_info['can_register'] is True
-    assert set(author_info['project_ids']) == {PORTAL_PROJECT, CONSUMER_PROJECT}
+    assert set(author_info['project_ids']) == {AUTHOR_RESEARCH_PROJECT, CONSUMER_PROJECT}
 
     assert client.post('/api/token_test', json={'id_token': 'garbage'}).status_code == 401
     resource = client.post('/api/token_test',
@@ -1029,8 +1028,8 @@ def test_sign_in_with_fabric_cookie(portal, fabric_uis):
         user = s['portal_user']
     assert user['uuid'] == AUTHOR and user['signed_in_with'] == 'fabric'
     assert user['can_register'] is True
-    assert set(user['project_ids']) == {PORTAL_PROJECT, CONSUMER_PROJECT}
-    # Only the service project counts for using services; the portal project is not one
+    assert set(user['project_ids']) == {AUTHOR_RESEARCH_PROJECT, CONSUMER_PROJECT}
+    # Only the service project counts for using services; the research project is not one
     assert user['service_projects'] == [{'uuid': CONSUMER_PROJECT, 'name': 'Service - Echo', 'owner': True}]
 
     # Already signed in with FABRIC elsewhere: the Sign in button logs straight in
@@ -1285,7 +1284,7 @@ def test_a_service_has_one_project_which_must_be_the_authors_own(portal, service
     # Not a member of that service project
     assert register('not-mine', [SECOND_SERVICE_PROJECT]).status_code == 400
     # A project of theirs that is not a service project
-    assert register('not-service', [PORTAL_PROJECT]).status_code == 400
+    assert register('not-service', [AUTHOR_RESEARCH_PROJECT]).status_code == 400
     # More than one, or none
     assert register('two-projects', [CONSUMER_PROJECT, SECOND_SERVICE_PROJECT]).status_code == 400
     assert register('no-project', []).status_code == 400

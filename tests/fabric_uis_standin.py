@@ -20,7 +20,7 @@ import time
 
 from flask import Flask, jsonify, request
 
-PORTAL_PROJECT = 'pppppppp-0000-0000-0000-000000000001'
+AUTHOR_RESEARCH_PROJECT = 'pppppppp-0000-0000-0000-000000000001'
 CONSUMER_PROJECT = 'aaaaaaaa-0000-0000-0000-000000000001'
 SECOND_SERVICE_PROJECT = 'aaaaaaaa-0000-0000-0000-000000000002'
 RESEARCH_PROJECT = 'bbbbbbbb-0000-0000-0000-000000000001'
@@ -28,7 +28,7 @@ RETIRED_SERVICE_PROJECT = 'cccccccc-0000-0000-0000-000000000001'
 
 # Only "service" projects give access to services
 PROJECTS = {
-    PORTAL_PROJECT: {"name": "Portal Authors", "project_type": "research", "active": True},
+    AUTHOR_RESEARCH_PROJECT: {"name": "Author Research", "project_type": "research", "active": True},
     CONSUMER_PROJECT: {"name": "Service - Echo", "project_type": "service", "active": True},
     SECOND_SERVICE_PROJECT: {"name": "Service - Second", "project_type": "service", "active": True},
     RESEARCH_PROJECT: {"name": "Some Research", "project_type": "research", "active": True},
@@ -39,7 +39,7 @@ COOKIE_NAME = 'fabric-service'
 USERS = [
     # Owner of a service project: can register services
     {"uuid": "11111111-1111-1111-1111-111111111111", "name": "TestAuthor",
-     "email": "author@example.org", "project_ids": [PORTAL_PROJECT, CONSUMER_PROJECT],
+     "email": "author@example.org", "project_ids": [AUTHOR_RESEARCH_PROJECT, CONSUMER_PROJECT],
      "owns": [CONSUMER_PROJECT]},
     # Can use services that allow CONSUMER_PROJECT, cannot register
     {"uuid": "22222222-2222-2222-2222-222222222222", "name": "TestConsumer",
@@ -52,7 +52,7 @@ USERS = [
      "email": "researcher@example.org", "project_ids": [RESEARCH_PROJECT, RETIRED_SERVICE_PROJECT]},
     # Only a member (not an owner) of a service project: cannot register services
     {"uuid": "66666666-6666-6666-6666-666666666666", "name": "TestMemberAuthor",
-     "email": "member-author@example.org", "project_ids": [PORTAL_PROJECT, CONSUMER_PROJECT]},
+     "email": "member-author@example.org", "project_ids": [AUTHOR_RESEARCH_PROJECT, CONSUMER_PROJECT]},
     # In two service projects
     {"uuid": "55555555-5555-5555-5555-555555555555", "name": "TestTwoProjects",
      "email": "two@example.org", "project_ids": [SECOND_SERVICE_PROJECT, CONSUMER_PROJECT]},

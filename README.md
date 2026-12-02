@@ -146,7 +146,7 @@ button is disabled.
 
 `https://<portal>/token_test` (not linked from any page; open it by its address)
 works without the sign-in. Paste a FABRIC service token from the FABRIC portal:
-it shows the user, **all** their projects (the portal project is marked), their
+it shows the user, **all** their projects, their
 service projects, whether they may register services, and which services they
 can use, without saving anything. Then click **Log in with this token**; that
 token is what service nodes receive.

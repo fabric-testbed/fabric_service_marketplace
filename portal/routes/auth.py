@@ -212,7 +212,6 @@ def token_test():
         "name": identity['name'], "uuid": identity['uuid'], "email": identity['email'],
         "project_ids": identity['project_ids'],
         "service_projects": identity['service_projects'],
-        "portal_project_id": current_app.config['PORTAL_PROJECT_ID'],
         "role": role,
         "can_register": can_register(identity['service_projects'], role),
         "usable_services": usable,

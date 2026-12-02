@@ -153,7 +153,6 @@ portal$ nano portal.env
 | Setting | Value |
 |---|---|
 | `PORTAL_SERVER_NAME` | the portal's hostname, or its public IP |
-| `PORTAL_PROJECT_ID` | UUID of the FABRIC Service Marketplace project (only marked on `/token_test`; registering needs a service project of one's own) |
 | `GATEWAY_URL` | `https://<gateway public IP>` |
 | `GATEWAY_SHARED_SECRET` | the same secret |
 | `GATEWAY_TLS_VERIFY` | `false` for testing, or the path to a copy of `gateway.crt` (see 2c) |

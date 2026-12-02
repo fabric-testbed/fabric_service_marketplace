@@ -83,8 +83,8 @@ netplan (see SETUP.md).
                     ┌──────────────┐  ┌──────────────────────┐
                     │  /login       │  │  /available_services  │
                     │  Sign in      │  │  Gallery (no auth)    │
-                    │  Checks       │  │  Click card ────┐     │
-                    │  PORTAL_PROJECT│ └─────────────────│─────┘
+                    │  Reads their  │  │  Click card ────┐     │
+                    │  projects     │  └─────────────────│─────┘
                     └──────┬────────┘                    │
                            │ OK                          ▼
                            ▼                 ┌──────────────────────────┐
@@ -278,7 +278,7 @@ Access is decided from the identity:
 | Use a website link | member of the service's project (the website also has its own login) |
 
 `project_ids` comes from the user's FABRIC roles (`/people/<uuid>`) and is only
-used for `PORTAL_PROJECT_ID`. `service_projects` is the user's active projects
+shown on `/token_test`. `service_projects` is the user's active projects
 of type `service` (`/projects?person_uuid=<uuid>`), each as `{uuid, name, owner}`;
 `owner` is true if FABRIC reports the user as the project's owner, lead or
 creator (`memberships.is_owner / is_lead / is_creator`), and only then may they
