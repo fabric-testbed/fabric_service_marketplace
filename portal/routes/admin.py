@@ -35,7 +35,8 @@ def admin_dashboard():
         'admin.html',
         users=users,
         services=services,
-        pending=[svc for svc in services if svc.status == 'pending'],
+        # Web services from before requests waiting for approval, and rejected ones
+        pending=[svc for svc in services if svc.auth_mode == 'link' and svc.status in ('pending', 'rejected')],
         requests=[svc for svc in services if svc.status == 'requested'],
         address_changes=[svc for svc in services if svc.pending_link_url and svc.status != 'requested'],
         active=health.statuses(current_app._get_current_object(), services),
@@ -116,13 +117,26 @@ def complete_request(service_name):
     return jsonify({"ok": True, "url": f"/available_services/{name}"})
 
 
+def _request_or_404(service_name):
+    return Service.query.filter_by(name=service_name, status='requested').first_or_404()
+
+
 @admin_bp.route('/admin/web_requests/<service_name>/reject', methods=['POST'])
 @admin_required
 def reject_request(service_name):
     """Turn a web service request down: it is removed and its service project is free again."""
-    service = Service.query.filter_by(name=service_name, status='requested').first_or_404()
-    db.session.delete(service)
+    from models import ServiceProjectClaim
+    service = _request_or_404(service_name)
+    # One statement that deletes it only while it is still a request: another admin
+    # may have added it meanwhile, and that service must stay. Its project claim goes
+    # with it, in the same transaction.
+    deleted = (Service.query.filter_by(id=service.id, status='requested')
+               .delete(synchronize_session=False))
+    if deleted:
+        ServiceProjectClaim.query.filter_by(service_id=service.id).delete(synchronize_session=False)
     db.session.commit()
+    if not deleted:
+        return jsonify({"error": "This request was added or withdrawn meanwhile. Reload the page."}), 409
     return jsonify({"ok": True})
 
 

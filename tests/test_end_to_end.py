@@ -1896,3 +1896,50 @@ def test_stale_edit_saved_last_keeps_service_and_claim_together(portal, monkeypa
             claims = ServiceProjectClaim.query.filter_by(service_id=svc.id).all()
             assert [c.project_id for c in claims] == [svc.access_project_id] == [B]
             assert ServiceProjectClaim.query.filter_by(project_id=C).first() is None
+
+
+def test_stale_rejection_does_not_delete_a_service_added_meanwhile(portal, monkeypatch):
+    """One admin rejects a request; another adds it between the rejection reading the
+    request and deleting it. The service that is now listed must stay."""
+    from models import Service, ServiceProjectClaim, db
+    import routes.admin as admin_routes
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    asked = request_web_service(owner)['name']
+    with portal.app_context():
+        request_id = Service.query.filter_by(name=asked).one().id
+        db.session.add(ServiceProjectClaim(service_id=request_id, project_id='stale-claim-project'))
+        db.session.commit()
+
+    read_request = admin_routes._request_or_404
+
+    def read_then_other_admin_adds_it(name):
+        service = read_request(name)          # the rejection's read: still a request
+        with db.engine.begin() as conn:       # the other admin, on another connection
+            conn.execute(db.text("UPDATE services SET status = 'active', name = 'kept-link', "
+                                 "link_url = 'https://example.org/kept' WHERE id = :id"), {'id': request_id})
+        return service
+
+    monkeypatch.setattr(admin_routes, '_request_or_404', read_then_other_admin_adds_it)
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        resp = admin.post(f'/admin/web_requests/{asked}/reject')
+    assert resp.status_code == 409, resp.json
+    with portal.app_context():
+        assert Service.query.get(request_id).status == 'active'
+        assert ServiceProjectClaim.query.filter_by(service_id=request_id).count() == 1
+
+
+def test_a_rejected_web_service_can_be_approved_later(portal, service):
+    """A rejection (say, a misclick) is not final: the admin page lists it with Approve."""
+    from models import Service, db
+    add_web_service(portal, 'second-chance', 'https://example.org/second-chance')
+    with portal.app_context():
+        Service.query.filter_by(name='second-chance').one().status = 'rejected'
+        db.session.commit()
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        page = admin.get('/admin').get_data(as_text=True)
+        assert 'data-name="second-chance" data-url="https://example.org/second-chance"' in page
+        approve_link(admin, 'second-chance', 'https://example.org/second-chance', ticket=None)
+    assert b'second-chance' in portal.test_client().get('/available_services').data

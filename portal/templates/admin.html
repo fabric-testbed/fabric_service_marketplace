@@ -144,10 +144,10 @@
 </div>
 {% endif %}
 
-<!-- Web services from before requests, waiting for approval -->
+<!-- Web services from before requests, waiting for approval, and rejected ones (they can be approved after all) -->
 {% if pending %}
 <div class="card mb-4 border-warning">
-    <div class="card-header"><strong>Web services waiting for approval</strong> ({{ pending|length }})</div>
+    <div class="card-header"><strong>Web services waiting for approval or rejected</strong> ({{ pending|length }})</div>
     <div class="card-body p-0">
         <div class="table-responsive">
             <table class="table table-sm mb-0 align-middle">
@@ -158,14 +158,15 @@
                     {% for svc in pending %}
                     <tr>
                         <td><a href="/available_services/{{ svc.name }}">{{ svc.display_name }}</a>
-                            <div class="small text-muted">{{ svc.description }}</div></td>
+                            {% if svc.status == 'rejected' %}<span class="badge bg-danger ms-1">Rejected</span>{% endif %}
+                            <div class="small text-muted">{{ svc.description or '' }}</div></td>
                         <td>{{ svc.owner.username }}{% if svc.owner.email %}<div class="small text-muted">{{ svc.owner.email }}</div>{% endif %}</td>
                         <td><a href="{{ svc.link_url }}" target="_blank" rel="noopener">{{ svc.link_url }}</a></td>
                         <td class="text-nowrap">{% if svc.review_ticket %}{% if jira_ticket_url %}<a href="{{ jira_ticket_url }}{{ svc.review_ticket }}" target="_blank" rel="noopener">{{ svc.review_ticket }}</a>{% else %}{{ svc.review_ticket }}{% endif %}{% else %}<span class="small text-muted">not linked: look it up on the help desk by the service's name</span>{% endif %}</td>
                         <td>{% if svc.access_project_name %}{{ svc.access_project_name }}<br>{% endif %}<code class="small">{{ svc.access_project_id }}</code></td>
                         <td class="text-nowrap">
                             <button class="btn btn-xs btn-success review-svc" data-name="{{ svc.name }}" data-url="{{ svc.link_url }}" data-ticket="{{ svc.review_ticket or '' }}" data-decision="approve">Approve</button>
-                            <button class="btn btn-xs btn-outline-danger review-svc" data-name="{{ svc.name }}" data-decision="reject">Reject</button>
+                            {% if svc.status != 'rejected' %}<button class="btn btn-xs btn-outline-danger review-svc" data-name="{{ svc.name }}" data-decision="reject">Reject</button>{% endif %}
                         </td>
                     </tr>
                     {% endfor %}
@@ -351,6 +352,8 @@ document.querySelectorAll('.toggle-role-btn').forEach(btn => {
 
 document.querySelectorAll('.review-svc').forEach(btn => {
     btn.addEventListener('click', async () => {
+        if (btn.dataset.decision === 'reject' &&
+            !confirm(`Reject "${btn.dataset.name}"? It is no longer listed; you can approve it later.`)) return;
         const resp = await fetch(`/admin/services/${encodeURIComponent(btn.dataset.name)}/review`, {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -395,6 +398,8 @@ document.querySelectorAll('.reject-request').forEach(btn => {
 
 document.querySelectorAll('.address-change').forEach(btn => {
     btn.addEventListener('click', async () => {
+        if (btn.dataset.decision === 'reject' &&
+            !confirm(`Reject the new address of "${btn.dataset.name}"? The current address stays.`)) return;
         const resp = await fetch(`/admin/services/${encodeURIComponent(btn.dataset.name)}/address_change`, {
             method: 'POST', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({decision: btn.dataset.decision, link_url: btn.dataset.url})
