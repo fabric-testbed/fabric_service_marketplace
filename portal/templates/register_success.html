@@ -9,6 +9,11 @@
             <p>An admin will check the security review
                 {% if service.review_ticket %}(<strong>{{ service.review_ticket }}</strong>){% endif %}
                 and the web address of <strong>{{ service.display_name }}</strong>.
+                {% if review_form_url %}
+                The security review form of the FABRIC help desk opened in a new tab: fill it in and
+                submit it there. If it did not open:
+                <a href="{{ review_form_url }}" target="_blank" rel="noopener" class="alert-link">open the security review form</a>.
+                {% endif %}
                 Once approved, it is listed for members of your service project. Until then only you
                 and the admins can see its page:</p>
         {% else %}

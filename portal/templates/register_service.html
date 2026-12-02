@@ -83,17 +83,12 @@
                         An admin approves the service once the review is done.
                     </div>
                     {% else %}
-                    <label class="form-label mt-3" for="svc-review-ticket">Security review ticket</label>
-                    <input type="text" id="svc-review-ticket" class="form-control" maxlength="200"
-                           placeholder="e.g. ABC-123, or the link to the ticket">
-                    <div class="form-text">
-                        {% if web_service_review_url %}
-                        First <a href="{{ web_service_review_url }}" target="_blank" rel="noopener">request a security
-                        review</a> on the FABRIC help desk, then enter the ticket number you get.
-                        {% else %}
-                        The ticket number of the security review request for this service.
-                        {% endif %}
-                        An admin checks the review before approving the service.
+                    <div class="alert alert-info mt-3 mb-0 py-2 small" id="review-form-note">
+                        <strong>Security review.</strong> When you register, your request is saved and the
+                        FABRIC help desk's security review form opens in a new tab. Fill it in and submit it
+                        there; an admin approves the service once the review is done.
+                        {% if edit_mode and service_data.review_ticket %}Current review: <strong>{{ service_data.review_ticket }}</strong>.{% endif %}
+                        Changing the web address later needs a new review.
                     </div>
                     {% endif %}
                 </div>

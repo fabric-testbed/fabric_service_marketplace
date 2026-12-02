@@ -645,10 +645,25 @@ def test_owner_asks_for_a_link_and_an_admin_approves_it(portal, service):
     login(member, 'TestMemberAuthor')
     assert member.post('/api/register_service', json=link).status_code == 403
 
-    # Needs the security review ticket: none, or text without a ticket number, is refused
-    for ticket in ('', 'please review', None):
-        resp = owner.post('/api/register_service', json=dict(link, review_ticket=ticket))
-        assert resp.status_code == 400 and 'ticket' in resp.json['error'], resp.json
+    # No ticket needed: the request is saved and the help desk's security review form
+    # opens, with what the portal knows filled in
+    from urllib.parse import parse_qs, urlparse
+    resp = owner.post('/api/register_service', json=dict(link, service_name='no-ticket-link', review_ticket=None))
+    assert resp.status_code == 201 and resp.json['status'] == 'pending', resp.json
+    form = resp.json['review_form_url']
+    assert form.startswith(portal.config['WEB_SERVICE_REVIEW_URL'] + '?')
+    query = parse_qs(urlparse(form).query)
+    assert query['summary'] == ['Security review: Asked Link']
+    assert 'https://example.org/asked' in query['description'][0]
+    assert '/available_services/no-ticket-link' in query['description'][0]
+    page = owner.get('/register_service/success/no-ticket-link').get_data(as_text=True)
+    assert 'open the security review form' in page
+    # Other edits do not ask for a new review; a new web address does
+    resp = owner.post('/api/update_service', json=dict(link, service_name='no-ticket-link', description='x'))
+    assert resp.json['review_form_url'] is None
+    resp = owner.post('/api/update_service', json=dict(link, service_name='no-ticket-link',
+                                                       link_url='https://example.org/new'))
+    assert resp.json['review_form_url'] and resp.json['status'] == 'pending'
 
     # The request is saved, waiting for approval
     resp = owner.post('/api/register_service', json=link)
@@ -1581,7 +1596,9 @@ def test_registration_steps_and_review_ticket(portal):
     owner = portal.test_client()
     login(owner, 'TestAuthor')
     page = owner.get('/register_service').get_data(as_text=True)
-    assert 'Register a FABRIC Service' in page and portal.config['WEB_SERVICE_REVIEW_URL'] in page
+    assert 'Register a FABRIC Service' in page
+    # No ticket to enter: the review form opens once the service is saved
+    assert 'id="review-form-note"' in page and 'id="svc-review-ticket"' not in page
     assert 'id="no-project-alert"' not in page and 'Need another one?' in page
     # An admin who owns no service project gets the form, with the request box in step 1
     admin = portal.test_client()

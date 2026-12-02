@@ -2,7 +2,7 @@ import ipaddress
 import json
 import re
 from datetime import datetime
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlencode
 
 from sqlalchemy.orm.attributes import flag_modified
 from flask import Blueprint, request, jsonify, session, redirect, render_template, current_app, url_for
@@ -193,21 +193,24 @@ def _apply_service_input(service, data):
         error = _validate_link_url(url)
         if error:
             return error
-        # The security review on the FABRIC help desk that an admin checks before approving
+        # The security review on the FABRIC help desk that an admin checks before approving.
+        # A new one for a new web service, a new web address, or one that was rejected.
+        same_review = (service.auth_mode == 'link' and service.link_url == url
+                       and service.status != 'rejected')
         if jira_client.enabled():
-            # Filed by the portal (_file_review_ticket) once the form is valid: for a new web
-            # service, a new web address, or one that was rejected. Otherwise the same review.
-            if (service.auth_mode == 'link' and service.link_url == url and service.review_ticket
-                    and service.status != 'rejected'):
+            # Filed by the portal (_file_review_ticket) once the form is valid
+            if same_review and service.review_ticket:
                 ticket = service.review_ticket
             else:
                 ticket = None
                 service.needs_review_ticket = True
         else:
-            ticket = _review_ticket(data.get('review_ticket'))
-            if not ticket:
-                return ("Enter the ticket number of the security review request for this web "
-                        "service (for example ABC-123).")
+            # The owner files it: the help desk form opens once the service is saved
+            # (review_form_url). A ticket number is optional; an admin may add it.
+            ticket = (_review_ticket(data.get('review_ticket'))
+                      or (service.review_ticket if same_review else None))
+            if not same_review:
+                service.needs_review_form = True
         # Like every service it belongs to a service project the author owns
         access_project_ids = data.get('access_project_ids') or []
         error = _validate_projects(access_project_ids, service)
@@ -302,6 +305,26 @@ def _file_review_ticket(service):
     return None
 
 
+def review_form_url(service):
+    """The help desk's security review form for a web service waiting for approval
+    (when the owner files the review), with what the portal knows filled in."""
+    form = current_app.config['WEB_SERVICE_REVIEW_URL']
+    if (not form or service.auth_mode != 'link' or service.status != 'pending'
+            or jira_client.enabled()):
+        return None
+    base = request.host_url.rstrip('/')
+    project = service.access_project_name or service.access_project_id
+    description = "\n".join([
+        f"Service: {service.display_name}",
+        f"Web address: {service.link_url}",
+        f"Service project: {project} ({service.access_project_id})",
+        f"Marketplace page: {base}/available_services/{service.name}",
+    ])
+    query = urlencode({"summary": f"Security review: {service.display_name}",
+                       "description": description})
+    return f"{form}{'&' if '?' in form else '?'}{query}"
+
+
 def _template_for(service):
     """The Flask app the author runs on their nodes, or None for website links."""
     if service.auth_mode == 'link':
@@ -359,6 +382,7 @@ def register_service():
         "message": "Service registered successfully.",
         "url": f"/available_services/{service_name}",
         "review_ticket": service.review_ticket,
+        "review_form_url": review_form_url(service) if getattr(service, 'needs_review_form', False) else None,
         "flask_template": _template_for(service)
     }), 201
 
@@ -440,6 +464,8 @@ def update_service():
         return jsonify({"error": PROJECT_TAKEN}), 409
 
     return jsonify({"message": "Service updated.", "status": service.status,
+                    "review_form_url": (review_form_url(service)
+                                        if getattr(service, 'needs_review_form', False) else None),
                     "url": f"/available_services/{service_name}"}), 200
 
 
@@ -450,4 +476,5 @@ def register_success(service_name):
     nodes = json.loads(service.nodes_json) if service.nodes_json else []
     return render_template('register_success.html',
                            service=service, nodes=nodes,
+                           review_form_url=review_form_url(service),
                            flask_template=_template_for(service))

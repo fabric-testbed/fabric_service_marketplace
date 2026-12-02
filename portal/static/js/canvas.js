@@ -543,8 +543,6 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     const authMode = getAuthMode();
     const linkInput = document.getElementById('svc-link-url');
     const linkUrl = linkInput.value.trim();
-    const ticketInput = document.getElementById('svc-review-ticket');   // absent when the portal files the review
-    const reviewTicket = ticketInput ? ticketInput.value.trim() : '';
     const showError = (msg) => { errorDiv.textContent = msg; errorDiv.classList.remove('d-none'); };
 
     if (!title) { fieldError(titleInput, 'Please give your service a name.'); return; }
@@ -567,10 +565,6 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     let collectedWidgets = [];
     if (authMode === 'link') {
         if (!linkUrl) { fieldError(linkInput, "Please enter the service's web address."); return; }
-        if (ticketInput && !/[A-Za-z][A-Za-z0-9_]{1,19}-[0-9]{1,9}/.test(reviewTicket)) {
-            fieldError(ticketInput, 'Please enter the ticket number of the security review request, for example ABC-123.');
-            return;
-        }
     } else {
         const problem = nodeProblem();
         if (problem) { fieldError(problem[0], problem[1]); return; }
@@ -586,6 +580,12 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     }
 
     const isEdit = window.EDIT_MODE;
+    // A web service needs a security review, filed on the help desk's form, which opens in
+    // a new tab once the service is saved. The tab is opened now, while the click still
+    // counts (browsers block tabs opened later), and pointed at the form after saving.
+    const oldUrl = isEdit && window.SERVICE_DATA ? window.SERVICE_DATA.link_url : null;
+    const reviewTab = authMode === 'link' && !window.REVIEW_TICKET_AUTO && (!isEdit || oldUrl !== linkUrl)
+        ? window.open('about:blank', '_blank') : null;
     const btn = document.getElementById('register-btn');
     btn.disabled = true;
     btn.textContent = isEdit ? 'Updating...' : 'Registering...';
@@ -598,11 +598,16 @@ document.getElementById('register-btn').addEventListener('click', async () => {
                 service_name: serviceName, title, description, details, nodes,
                 allow_owner_email: document.getElementById('svc-allow-email').checked,
                 access_project_ids: accessProjects, icon_color: iconColor,
-                widgets: collectedWidgets, auth_mode: authMode, link_url: linkUrl,
-                review_ticket: authMode === 'link' ? reviewTicket : ''
+                widgets: collectedWidgets, auth_mode: authMode, link_url: linkUrl
             })
         });
         const data = await resp.json();
+        if (resp.ok && reviewTab) {
+            if (data.review_form_url) reviewTab.location.href = data.review_form_url;
+            else reviewTab.close();
+        } else if (reviewTab) {
+            reviewTab.close();
+        }
         if (resp.ok) {
             window.location.href = isEdit ? '/my_services' : `/register_service/success/${encodeURIComponent(serviceName)}`;
         } else if (data.field === 'service_name') {
@@ -611,6 +616,7 @@ document.getElementById('register-btn').addEventListener('click', async () => {
             showError(data.error || 'Operation failed.');
         }
     } catch (e) {
+        if (reviewTab) reviewTab.close();
         showError('Could not reach the portal. Please check your connection and try again.');
     } finally {
         btn.disabled = false;

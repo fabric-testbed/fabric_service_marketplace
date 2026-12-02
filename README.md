@@ -79,8 +79,9 @@ URL, TLS cert, IP allowlist and secret in one call.
 A Web Service also needs a **security review** on the FABRIC help desk. With a
 help desk account set up (`PORTAL_JIRA_USER`, `PORTAL_JIRA_API_TOKEN`) the
 portal files it when the service is registered and shows its ticket number;
-without one the author files it (`PORTAL_WEB_SERVICE_REVIEW_URL`) and enters the
-ticket number on the form. It is saved as *Waiting for approval* and listed only after an
+without one, registering saves the request and opens the help desk's security
+review form (`PORTAL_WEB_SERVICE_REVIEW_URL`) in a new tab, with the service's
+name, web address and project filled in, for the author to complete and submit. It is saved as *Waiting for approval* and listed only after an
 admin has checked the ticket and the web address and approved it on the Admin
 page; this applies to admins' own web services too.
 

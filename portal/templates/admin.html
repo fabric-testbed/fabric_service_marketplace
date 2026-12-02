@@ -75,7 +75,7 @@
                             <div class="small text-muted">{{ svc.description }}</div></td>
                         <td>{{ svc.owner.username }}{% if svc.owner.email %}<div class="small text-muted">{{ svc.owner.email }}</div>{% endif %}</td>
                         <td><a href="{{ svc.link_url }}" target="_blank" rel="noopener">{{ svc.link_url }}</a></td>
-                        <td class="text-nowrap">{% if svc.review_ticket %}{% if jira_ticket_url %}<a href="{{ jira_ticket_url }}{{ svc.review_ticket }}" target="_blank" rel="noopener">{{ svc.review_ticket }}</a>{% else %}{{ svc.review_ticket }}{% endif %}{% else %}<span class="text-danger small">none</span>{% endif %}</td>
+                        <td class="text-nowrap">{% if svc.review_ticket %}{% if jira_ticket_url %}<a href="{{ jira_ticket_url }}{{ svc.review_ticket }}" target="_blank" rel="noopener">{{ svc.review_ticket }}</a>{% else %}{{ svc.review_ticket }}{% endif %}{% else %}<span class="small text-muted">not linked: look it up on the help desk by the service's name</span>{% endif %}</td>
                         <td>{% if svc.access_project_name %}{{ svc.access_project_name }}<br>{% endif %}<code class="small">{{ svc.access_project_id }}</code></td>
                         <td class="text-nowrap">
                             <button class="btn btn-xs btn-success review-svc" data-name="{{ svc.name }}" data-url="{{ svc.link_url }}" data-ticket="{{ svc.review_ticket or '' }}" data-decision="approve">Approve</button>

@@ -314,9 +314,13 @@ The security review is a request on the FABRIC help desk:
   when Jira knows them as a customer, otherwise by the portal's account with the
   registrant named. A new web address, or registering again after a rejection,
   files a new request. If the help desk cannot be reached nothing is saved.
-- **Filed by the author** otherwise: they request the review
-  (`PORTAL_WEB_SERVICE_REVIEW_URL`) and enter its ticket number (e.g. `ABC-123`,
-  or a link to the ticket) on the form.
+- **Filed by the author** otherwise: **Register Service** saves the request and
+  opens the help desk's security review form (`PORTAL_WEB_SERVICE_REVIEW_URL`)
+  in a new tab, with `summary` and `description` in its address (service name,
+  web address, service project, Marketplace page) so the form can be pre-filled.
+  The author completes and submits it there. The success page links to the form
+  in case the tab was blocked. A new web address opens it again. Admins find the
+  review on the help desk by the service's name.
 
 The request is saved as *Waiting for approval*: it is not listed, and only its
 owner and the admins can open its page. An admin checks the review ticket (linked
