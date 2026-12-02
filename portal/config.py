@@ -41,7 +41,8 @@ class Config:
     SQLALCHEMY_DATABASE_URI = os.environ.get('PORTAL_DATABASE_URI', 'sqlite:///portal.db')
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
-    # Members of this FABRIC project may register services
+    # The FABRIC Service Marketplace project: only marked on /token_test.
+    # Registering needs a service project of one's own (access.can_register).
     PORTAL_PROJECT_ID = os.environ.get('PORTAL_PROJECT_ID', '')
 
     # FABRIC user service: turns a FABRIC token into the user and their projects

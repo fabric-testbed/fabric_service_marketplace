@@ -110,7 +110,7 @@ FABRIC login cookie. The portal does the rest:
 ```
 Sign in with FABRIC ──► FABRIC login cookie (vouch-proxy + CILogon)
                           ├─ FABRIC user service: who is this? their projects
-                          ├─ in PORTAL_PROJECT_ID (portal.env)?    → may register services
+                          ├─ owner of a service project?           → may register services
                           ├─ their active SERVICE projects         → the services they see and may use
                           └─ session started
 

@@ -153,7 +153,7 @@ portal$ nano portal.env
 | Setting | Value |
 |---|---|
 | `PORTAL_SERVER_NAME` | the portal's hostname, or its public IP |
-| `PORTAL_PROJECT_ID` | UUID of the FABRIC project whose members may register services |
+| `PORTAL_PROJECT_ID` | UUID of the FABRIC Service Marketplace project (only marked on `/token_test`; registering needs a service project of one's own) |
 | `GATEWAY_URL` | `https://<gateway public IP>` |
 | `GATEWAY_SHARED_SECRET` | the same secret |
 | `GATEWAY_TLS_VERIFY` | `false` for testing, or the path to a copy of `gateway.crt` (see 2c) |
@@ -410,8 +410,8 @@ then `sudo bash restart.sh`.
   issues service tokens for those only. Every service belongs to exactly one
   service project.
 - Only an **owner, lead or creator** of a service project can register a
-  service under it (they must also be a member of `PORTAL_PROJECT_ID`, or an
-  admin). Ownership is read from FABRIC at sign-in, so someone newly made an
+  service under it. Users who own none see "You do not own any service project"
+  with a button to request one. Ownership is read from FABRIC at sign-in, so someone newly made an
   owner logs out and signs in again.
 - A **Web Service** is listed only after an admin approves it.
 - Every service is listed. The ones a user cannot use yet are marked

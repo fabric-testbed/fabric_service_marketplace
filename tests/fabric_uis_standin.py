@@ -37,7 +37,7 @@ PROJECTS = {
 COOKIE_NAME = 'fabric-service'
 
 USERS = [
-    # Member of the portal project: can register services
+    # Owner of a service project: can register services
     {"uuid": "11111111-1111-1111-1111-111111111111", "name": "TestAuthor",
      "email": "author@example.org", "project_ids": [PORTAL_PROJECT, CONSUMER_PROJECT],
      "owns": [CONSUMER_PROJECT]},
@@ -50,7 +50,7 @@ USERS = [
     # Only in projects that are not active service projects: cannot use services
     {"uuid": "44444444-4444-4444-4444-444444444444", "name": "TestResearcher",
      "email": "researcher@example.org", "project_ids": [RESEARCH_PROJECT, RETIRED_SERVICE_PROJECT]},
-    # May register services, but only a member (not an owner) of a service project
+    # Only a member (not an owner) of a service project: cannot register services
     {"uuid": "66666666-6666-6666-6666-666666666666", "name": "TestMemberAuthor",
      "email": "member-author@example.org", "project_ids": [PORTAL_PROJECT, CONSUMER_PROJECT]},
     # In two service projects

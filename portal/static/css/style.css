@@ -839,7 +839,8 @@ code, pre {
 .alert {
     --bs-alert-border-radius: 0;
 }
-.alert a {
+/* Text links only: buttons keep their own colours */
+.alert a:not(.btn) {
     color: var(--fp-blue);
 }
 .alert-info, .alert-primary {

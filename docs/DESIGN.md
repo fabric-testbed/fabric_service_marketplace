@@ -121,7 +121,7 @@ netplan (see SETUP.md).
 - No link to `/token_test` (for testing; opened by its address), where a FABRIC service token can be pasted to log in.
 - Accepts either the full JSON blob from the FABRIC portal (containing `id_token`, `refresh_token`, etc.) or just the `id_token` string.
 - `POST /auth/login` (used by `/token_test`) validates the token against FABRIC UIS (see §6).
-- **Success** → session set. Members of `PORTAL_PROJECT_ID` go to `/register_service`; others go to `/available_services` (they can use services but not register them).
+- **Success** → session set. Owners of a service project go to `/register_service`; others go to `/available_services` (they can use services; Register shows them how to request a service project).
 
 ### 4.3 Widget Builder (`/register_service`)
 Author required. Four areas:
@@ -271,7 +271,7 @@ Access is decided from the identity:
 
 | Action | Rule |
 |---|---|
-| Register / edit services | member of `PORTAL_PROJECT_ID`, or admin; and owner, lead or creator of the service's (one) service project |
+| Register / edit services | owner, lead or creator of a service project (others are sent to request one), or admin; the service goes under one service project they own |
 | Use a node service | member of the service's project, an active FABRIC **service project** |
 | Register / edit a website link | as any service; it is listed only once approved, and a changed web address needs approval again |
 | Approve / reject a website link | admin (may be the admin's own link) |

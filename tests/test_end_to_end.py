@@ -641,7 +641,7 @@ def test_owner_asks_for_a_link_and_an_admin_approves_it(portal, service):
     assert resp.status_code == 400
     member = portal.test_client()
     login(member, 'TestMemberAuthor')
-    assert member.post('/api/register_service', json=link).status_code == 400
+    assert member.post('/api/register_service', json=link).status_code == 403
 
     # Needs the security review ticket: none, or text without a ticket number, is refused
     for ticket in ('', 'please review', None):
@@ -1303,9 +1303,10 @@ def test_a_service_has_one_project_which_must_be_the_authors_own(portal, service
         'service_name': 'member-not-owner', 'access_project_ids': [CONSUMER_PROJECT],
         'nodes': [{'name': 'n', 'ipv6': '::1', 'port': 8080}],
         'widgets': [{'id': 'w1', 'type': 'button', 'label': 'x', 'endpoint': '/api/x', 'method': 'GET'}]})
-    assert resp.status_code == 400 and 'own' in resp.json['error']
-    # (the user menu lists every service project they are in; the form only the ones they own)
-    assert 'window.MY_SERVICE_PROJECTS = [];' in member.get('/register_service').get_data(as_text=True)
+    assert resp.status_code == 403 and 'service project' in resp.json['error']
+    # and is sent to request a service project of their own
+    resp = member.get('/register_service')
+    assert resp.status_code == 403 and b'You do not own any service project' in resp.data
 
 
 def test_editing_an_older_service_keeps_its_other_projects(portal, service):
@@ -1334,7 +1335,7 @@ def test_editing_an_older_service_keeps_its_other_projects(portal, service):
 
 def test_old_session_reads_projects_again_once_only(portal, service):
     """A session from before ownership was recorded is sent to read the projects
-    again, once: if that fails, the next visit shows the form, not another redirect."""
+    again, once: if that fails, the next visit does not redirect again."""
     client = portal.test_client()
     login(client, 'TestAuthor')
     with client.session_transaction() as sess:
@@ -1348,9 +1349,8 @@ def test_old_session_reads_projects_again_once_only(portal, service):
     assert first.status_code == 302 and '/auth/fabric/start' in first.headers['Location']
     # The refresh did not happen (say FABRIC was unreachable): no second redirect
     second = client.get('/register_service')
-    assert second.status_code == 200
-    # Not known to be owned, so the form does not offer it (the user menu still lists it)
-    assert 'window.MY_SERVICE_PROJECTS = [];' in second.get_data(as_text=True)
+    # Not known to be owned, so they are asked to request a service project
+    assert second.status_code == 403 and b'You do not own any service project' in second.data
 
 
 def test_service_has_a_friendly_name_and_an_address(portal, service):
@@ -1500,13 +1500,22 @@ def test_error_pages_use_portal_layout(portal):
     assert resp.status_code == 403 and b'Not allowed' in resp.data and b'fabric-navbar' in resp.data
 
 
-def test_cannot_register_page_links_to_project(portal):
-    client = portal.test_client()
-    login(client, 'TestConsumer')
-    resp = client.get('/register_service')
-    assert resp.status_code == 403
-    project_url = f"https://portal.fabric-testbed.net/projects/{portal.config['PORTAL_PROJECT_ID']}"
-    assert f'href="{project_url}"'.encode() in resp.data
+def test_cannot_register_without_owning_a_service_project(portal):
+    """Owning a service project is what lets a user register: without one (even as a
+    member of one) they are sent to request one. Owners register, whatever other projects they are in."""
+    for name in ('TestConsumer', 'TestMemberAuthor', 'TestOutsider'):
+        client = portal.test_client()
+        login(client, name)
+        resp = client.get('/register_service')
+        assert resp.status_code == 403
+        page = resp.get_data(as_text=True)
+        assert 'You do not own any service project' in page
+        assert f'href="{portal.config["SERVICE_PROJECT_REQUEST_URL"]}"' in page
+        assert 'href="/register_service"' in page        # the menu still offers Register
+        assert 'href="/my_services"' not in page
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    assert owner.get('/register_service').status_code == 200
 
 
 def test_services_list_search_and_usable_first(portal, service):
@@ -1565,19 +1574,18 @@ def test_user_menu_and_my_services_actions(portal, service):
 
 
 def test_registration_steps_and_review_ticket(portal):
-    """Step 1 sends authors without a service project to the help desk; a web service's
+    """Step 1 points admins without a service project to the help desk; a web service's
     review ticket may be given as its number or as a link to it."""
-    member = portal.test_client()
-    login(member, 'TestMemberAuthor')  # may register, but owns no service project
-    page = member.get('/register_service').get_data(as_text=True)
-    assert 'Register a FABRIC Service' in page
-    assert 'id="no-project-alert"' in page and portal.config['SERVICE_PROJECT_REQUEST_URL'] in page
-    assert portal.config['WEB_SERVICE_REVIEW_URL'] in page
-
     owner = portal.test_client()
     login(owner, 'TestAuthor')
     page = owner.get('/register_service').get_data(as_text=True)
+    assert 'Register a FABRIC Service' in page and portal.config['WEB_SERVICE_REVIEW_URL'] in page
     assert 'id="no-project-alert"' not in page and 'Need another one?' in page
+    # An admin who owns no service project gets the form, with the request box in step 1
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        page = admin.get('/register_service').get_data(as_text=True)
+        assert 'id="no-project-alert"' in page and portal.config['SERVICE_PROJECT_REQUEST_URL'] in page
 
     link = {'service_name': 'ticket-link', 'auth_mode': 'link', 'access_project_ids': [CONSUMER_PROJECT],
             'link_url': 'https://example.org/ticket',
