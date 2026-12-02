@@ -9,7 +9,9 @@ from flask import Blueprint, request, jsonify, session, redirect, render_templat
 
 import jira_client
 from access import author_page, author_api
-from models import Service, User, SERVICE_AUTH_MODES, db
+from sqlalchemy.exc import IntegrityError
+
+from models import Service, ServiceProjectClaim, User, SERVICE_AUTH_MODES, db
 from template_generator import generate_flask_template
 
 registration_bp = Blueprint('registration', __name__)
@@ -97,7 +99,12 @@ def _set_project(service, access_project_ids):
     rule keeps all its projects for as long as its first project is left unchanged:
     an edit of something else must not take access away from the others."""
     if access_project_ids[0] != service.access_project_id or not _current_projects(service):
-        # First project also goes in the legacy single-value column
+        # Hand back the project it held and take the new one (one service per project).
+        # The claim's primary key refuses a project another service took meanwhile.
+        for claim in list(service.project_claims):
+            service.project_claims.remove(claim)
+        if current_app.config['ONE_SERVICE_PER_PROJECT']:
+            service.project_claims.append(ServiceProjectClaim(project_id=access_project_ids[0]))
         service.access_project_id = access_project_ids[0]
         service.access_project_ids_json = json.dumps(access_project_ids)
         service.access_project_name = None
@@ -243,6 +250,20 @@ def _apply_service_input(service, data):
     return None
 
 
+PROJECT_TAKEN = ("The service project already has a service: another one was registered "
+                 "under it just now. Choose another project or request a new one.")
+
+
+def _commit_service():
+    """Commit; False if another service took the project in the meantime."""
+    try:
+        db.session.commit()
+        return True
+    except IntegrityError:
+        db.session.rollback()
+        return False
+
+
 def _file_review_ticket(service):
     """File the security review of a web service on the FABRIC help desk, if the portal
     files them and this one needs a new one. Returns an error message or None."""
@@ -322,7 +343,8 @@ def register_service():
         return jsonify({"error": error}), 502
 
     db.session.add(service)
-    db.session.commit()
+    if not _commit_service():
+        return jsonify({"error": PROJECT_TAKEN}), 409
 
     return jsonify({
         "status": service.status,
@@ -406,7 +428,8 @@ def update_service():
         db.session.rollback()
         return jsonify({"error": error}), 502
     service.updated_at = datetime.utcnow()
-    db.session.commit()
+    if not _commit_service():
+        return jsonify({"error": PROJECT_TAKEN}), 409
 
     return jsonify({"message": "Service updated.", "status": service.status,
                     "url": f"/available_services/{service_name}"}), 200

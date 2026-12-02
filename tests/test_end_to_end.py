@@ -1693,3 +1693,44 @@ def test_web_service_review_is_filed_on_the_help_desk(portal, fabric_uis):
         resp = owner.post('/api/register_service', json=dict(link, service_name='not-filed'))
         assert resp.status_code == 502 and 'help desk' in resp.json['error']
         assert owner.get('/available_services/not-filed').status_code == 404
+
+
+def test_one_service_per_project_holds_under_concurrent_registrations(portal, monkeypatch):
+    """Two registrations at the same moment both pass the check; the database still
+    lets only one of them have the project. Deleting the service frees it again."""
+    from models import Service, ServiceProjectClaim, db
+    import routes.registration as registration
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    with portal_config(portal, ONE_SERVICE_PER_PROJECT=True):
+        with portal.app_context():
+            ServiceProjectClaim.query.filter_by(project_id=CONSUMER_PROJECT).delete()
+            db.session.commit()
+        # The check sees no other service, as when both requests read before either saved
+        monkeypatch.setattr(registration, '_service_using_project', lambda project, service=None: None)
+        first = dict(NODE_SERVICE, service_name='race-first', access_project_ids=[CONSUMER_PROJECT])
+        assert owner.post('/api/register_service', json=first).status_code == 201
+        resp = owner.post('/api/register_service', json=dict(first, service_name='race-second'))
+        assert resp.status_code == 409 and 'already has a service' in resp.json['error'], resp.json
+        assert owner.get('/available_services/race-second').status_code == 404
+
+        # Deleting the service hands the project back
+        assert owner.delete('/api/services/race-first').status_code == 200
+        with portal.app_context():
+            assert ServiceProjectClaim.query.get(CONSUMER_PROJECT) is None
+            assert Service.query.filter_by(name='race-first').first() is None
+
+
+def test_startup_gives_each_project_with_services_one_holder(portal):
+    """Projects that already had services are held by the oldest one, at every start."""
+    from app import _upgrade_database
+    from models import Service, ServiceProjectClaim, db
+    with portal.app_context():
+        ServiceProjectClaim.query.delete()
+        db.session.commit()
+        _upgrade_database()
+        oldest = (Service.query.filter_by(access_project_id=CONSUMER_PROJECT)
+                  .order_by(Service.id).first())
+        assert ServiceProjectClaim.query.get(CONSUMER_PROJECT).service_id == oldest.id
+        _upgrade_database()   # again: no change, no error
+        assert ServiceProjectClaim.query.count() >= 1

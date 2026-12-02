@@ -55,9 +55,26 @@ class Service(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow)
 
+    # The service project this service holds (one service per project): see ServiceProjectClaim
+    project_claims = db.relationship('ServiceProjectClaim', backref='service', lazy=True,
+                                     cascade='all, delete-orphan')
+
     @property
     def display_name(self):
         return self.title or self.name
+
+
+class ServiceProjectClaim(db.Model):
+    """
+    One row per service project that has a service: the project is the primary key,
+    so two services can never take the same project, even when they are registered
+    at the same moment (the second commit fails). Services that already shared a
+    project before the rule: only the first one holds it (filled in at startup).
+    """
+    __tablename__ = 'service_project_claims'
+
+    project_id = db.Column(db.String, primary_key=True)
+    service_id = db.Column(db.Integer, db.ForeignKey('services.id', ondelete='CASCADE'), nullable=False)
 
 
 class UsageLog(db.Model):
