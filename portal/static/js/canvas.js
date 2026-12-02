@@ -310,11 +310,18 @@ function renderProjectChoices(selectedUuids) {
         select.disabled = true;
         return;
     }
-    if (!current && MY_SERVICE_PROJECTS.length > 1) addOption('', 'Choose a service project…');
-    for (const project of MY_SERVICE_PROJECTS) addOption(project.uuid, project.name);
+    const used = window.USED_PROJECTS || {};
+    const free = MY_SERVICE_PROJECTS.filter(p => !used[p.uuid] || p.uuid === current);
+    if (!current && free.length !== 1) addOption('', free.length ? 'Choose a service project…' : 'All your service projects already have a service');
+    // One service per project: those that have one are shown, greyed out, with its name
+    for (const project of MY_SERVICE_PROJECTS) {
+        addOption(project.uuid, used[project.uuid] && project.uuid !== current
+            ? `${project.name} (already has a service: ${used[project.uuid]})` : project.name);
+        if (used[project.uuid] && project.uuid !== current) select.lastChild.disabled = true;
+    }
     // The project a service already has stays selectable, even if it is not the user's own
     if (current && !MY_SERVICE_PROJECTS.some(p => p.uuid === current)) addOption(current, current);
-    select.value = current || select.options[0].value;
+    select.value = current || (free.length === 1 ? free[0].uuid : '');
     // A service from before the one-project rule: say what choosing another project does
     const others = (selectedUuids || []).length - 1;
     if (others > 0) {
@@ -403,7 +410,8 @@ function loadServiceData(data) {
     document.getElementById('svc-allow-email').checked = !!data.allow_owner_email;
     document.getElementById('svc-color').value = data.icon_color;
     document.getElementById('svc-link-url').value = data.link_url || '';
-    document.getElementById('svc-review-ticket').value = data.review_ticket || '';
+    const ticketField = document.getElementById('svc-review-ticket');
+    if (ticketField) ticketField.value = data.review_ticket || '';
 
     renderProjectChoices(data.access_project_ids);
     for (const node of data.nodes) addNodeRow(node);
@@ -535,8 +543,8 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     const authMode = getAuthMode();
     const linkInput = document.getElementById('svc-link-url');
     const linkUrl = linkInput.value.trim();
-    const ticketInput = document.getElementById('svc-review-ticket');
-    const reviewTicket = ticketInput.value.trim();
+    const ticketInput = document.getElementById('svc-review-ticket');   // absent when the portal files the review
+    const reviewTicket = ticketInput ? ticketInput.value.trim() : '';
     const showError = (msg) => { errorDiv.textContent = msg; errorDiv.classList.remove('d-none'); };
 
     if (!title) { fieldError(titleInput, 'Please give your service a name.'); return; }
@@ -550,14 +558,16 @@ document.getElementById('register-btn').addEventListener('click', async () => {
         fieldError(document.getElementById('svc-project'),
                    MY_SERVICE_PROJECTS.length === 0
                        ? 'You need a service project first: request one with the link above.'
-                       : 'Please choose the service project this service belongs to.');
+                       : MY_SERVICE_PROJECTS.every(p => (window.USED_PROJECTS || {})[p.uuid])
+                           ? 'Each of your service projects already has a service: request a new service project with the link above.'
+                           : 'Please choose the service project this service belongs to.');
         return;
     }
 
     let collectedWidgets = [];
     if (authMode === 'link') {
         if (!linkUrl) { fieldError(linkInput, "Please enter the service's web address."); return; }
-        if (!/[A-Za-z][A-Za-z0-9_]{1,19}-[0-9]{1,9}/.test(reviewTicket)) {
+        if (ticketInput && !/[A-Za-z][A-Za-z0-9_]{1,19}-[0-9]{1,9}/.test(reviewTicket)) {
             fieldError(ticketInput, 'Please enter the ticket number of the security review request, for example ABC-123.');
             return;
         }

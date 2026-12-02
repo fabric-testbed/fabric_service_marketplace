@@ -97,6 +97,9 @@ def portal(gateway, fabric_uis, tmp_path_factory):
         FABRIC_UIS_URL=fabric_uis,
         FABRIC_CREDMGR_URL=fabric_uis,  # the stand-in also plays the Credential Manager
         PORTAL_SERVICE_NODE_NETWORK='::1/128',
+        # Most tests register many services under the one test project; the rule
+        # has its own tests (test_one_service_per_project*)
+        PORTAL_ONE_SERVICE_PER_PROJECT='false',
         GATEWAY_URL=gateway,
         GATEWAY_SHARED_SECRET=SECRET,
         GATEWAY_TLS_VERIFY='false',
@@ -1596,3 +1599,97 @@ def test_registration_steps_and_review_ticket(portal):
         page = admin.get('/admin').get_data(as_text=True)
         assert 'href="https://fabric-testbed.atlassian.net/browse/ABC-42"' in page
     assert b'ABC-42' in owner.get('/register_service/success/ticket-link').data
+
+
+# ── One service per service project ──
+
+NODE_SERVICE = {'nodes': [{'name': 'n', 'ipv6': '::1', 'port': 8080}],
+                'widgets': [{'id': 'w1', 'type': 'button', 'label': 'x', 'endpoint': '/api/x', 'method': 'GET'}]}
+
+
+@contextlib.contextmanager
+def portal_config(portal, **values):
+    original = {k: portal.config[k] for k in values}
+    portal.config.update(values)
+    try:
+        yield
+    finally:
+        portal.config.update(original)
+
+
+def test_one_service_per_project(portal, service):
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    # Registered before the rule: shares the project with echo-svc
+    shared = dict(NODE_SERVICE, service_name='shared-before', access_project_ids=[CONSUMER_PROJECT])
+    assert owner.post('/api/register_service', json=shared).status_code == 201
+
+    with portal_config(portal, ONE_SERVICE_PER_PROJECT=True):
+        # A new service under a project that has one is refused, for both kinds
+        for body in (dict(NODE_SERVICE, service_name='second-node'),
+                     {'service_name': 'second-link', 'auth_mode': 'link', 'review_ticket': 'SR-1',
+                      'link_url': 'https://example.org/second'}):
+            resp = owner.post('/api/register_service', json=dict(body, access_project_ids=[CONSUMER_PROJECT]))
+            assert resp.status_code == 400 and 'already has a service' in resp.json['error'], resp.json
+        # The form shows the project greyed out, with the service it has
+        page = owner.get('/register_service').get_data(as_text=True)
+        assert f'window.USED_PROJECTS = {{"{CONSUMER_PROJECT}": ' in page
+        # A service that already shares its project keeps it when edited
+        resp = owner.post('/api/update_service', json=dict(shared, description='still here'))
+        assert resp.status_code == 200, resp.json
+        assert f'window.USED_PROJECTS = {{"{CONSUMER_PROJECT}": ' in owner.get('/edit_service/shared-before').get_data(as_text=True)
+
+
+# ── Web service security review filed on the FABRIC help desk ──
+
+def test_web_service_review_is_filed_on_the_help_desk(portal, fabric_uis):
+    jira = dict(JIRA_URL=fabric_uis, JIRA_USER=fabric_uis_standin.JIRA_USER,
+                JIRA_API_TOKEN=fabric_uis_standin.JIRA_TOKEN)
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    with portal_config(portal, **jira):
+        # No ticket field: the portal files the review
+        page = owner.get('/register_service').get_data(as_text=True)
+        assert 'id="review-ticket-auto"' in page and 'id="svc-review-ticket"' not in page
+
+        link = {'service_name': 'filed-link', 'title': 'Filed Link', 'auth_mode': 'link',
+                'link_url': 'https://example.org/filed', 'access_project_ids': [CONSUMER_PROJECT],
+                'description': 'A web service'}
+        before = len(fabric_uis_standin.JIRA_REQUESTS)
+        resp = owner.post('/api/register_service', json=link)
+        assert resp.status_code == 201 and resp.json['status'] == 'pending', resp.json
+        ticket = resp.json['review_ticket']
+        filed = fabric_uis_standin.JIRA_REQUESTS[-1]
+        assert len(fabric_uis_standin.JIRA_REQUESTS) == before + 1 and ticket.startswith('FSR-')
+        assert filed['serviceDeskId'] == '2' and filed['requestTypeId'] == '134'
+        assert filed['raiseOnBehalfOf'] == 'author@example.org'
+        assert 'Filed Link' in filed['requestFieldValues']['summary']
+        assert 'https://example.org/filed' in filed['requestFieldValues']['description']
+        assert ticket.encode() in owner.get('/register_service/success/filed-link').data
+
+        # Other edits keep the review; a new web address files a new one
+        resp = owner.post('/api/update_service', json=dict(link, description='new words'))
+        assert resp.status_code == 200 and len(fabric_uis_standin.JIRA_REQUESTS) == before + 1
+        resp = owner.post('/api/update_service', json=dict(link, link_url='https://example.org/moved'))
+        assert resp.status_code == 200 and resp.json['status'] == 'pending'
+        assert len(fabric_uis_standin.JIRA_REQUESTS) == before + 2
+        new_ticket = f'FSR-{100 + before + 2}'
+        admin = portal.test_client()
+        with as_admin(portal, admin, 'TestOutsider'):
+            assert new_ticket in admin.get('/admin').get_data(as_text=True)
+            approve_link(admin, 'filed-link', 'https://example.org/moved', ticket=new_ticket)
+
+        # Not a help desk customer: filed by the portal's account instead
+        fabric_uis_standin.JIRA_CUSTOMERS.discard('author@example.org')
+        try:
+            resp = owner.post('/api/register_service', json=dict(link, service_name='filed-by-portal'))
+            assert resp.status_code == 201, resp.json
+            assert 'raiseOnBehalfOf' not in fabric_uis_standin.JIRA_REQUESTS[-1]
+        finally:
+            fabric_uis_standin.JIRA_CUSTOMERS.add('author@example.org')
+
+    # Help desk unreachable: nothing is saved
+    with portal_config(portal, **dict(jira, JIRA_URL=f'http://127.0.0.1:{_free_port()}')):
+        resp = owner.post('/api/register_service', json=dict(link, service_name='not-filed'))
+        assert resp.status_code == 502 and 'help desk' in resp.json['error']
+        assert owner.get('/available_services/not-filed').status_code == 404

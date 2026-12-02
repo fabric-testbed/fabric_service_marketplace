@@ -38,7 +38,7 @@
                 <select id="svc-project" class="form-select"></select>
                 <div class="form-text">
                     Its members can use the service; everyone else sees it with "Request access".
-                    Only the service projects you own are listed.
+                    Only the service projects you own are listed, and each one can have one service.
                     {% if owned_projects and service_project_request_url %}
                     Need another one? <a href="{{ service_project_request_url }}" target="_blank" rel="noopener">Request a service project</a>.
                     {% endif %}
@@ -74,6 +74,15 @@
                 <div class="mt-3 d-none" id="link-url-section">
                     <label class="form-label" for="svc-link-url">Web address of the service</label>
                     <input type="url" id="svc-link-url" class="form-control" placeholder="https://my-service.example.org">
+                    {% if review_ticket_auto %}
+                    <div class="alert alert-info mt-3 mb-0 py-2 small" id="review-ticket-auto">
+                        <strong>Security review.</strong> When you register, the portal files a security review
+                        request for this web service on the FABRIC help desk; you will see its ticket number.
+                        It is filed again if you change the web address later.
+                        {% if edit_mode and service_data.review_ticket %}Current review: <strong>{{ service_data.review_ticket }}</strong>.{% endif %}
+                        An admin approves the service once the review is done.
+                    </div>
+                    {% else %}
                     <label class="form-label mt-3" for="svc-review-ticket">Security review ticket</label>
                     <input type="text" id="svc-review-ticket" class="form-control" maxlength="200"
                            placeholder="e.g. ABC-123, or the link to the ticket">
@@ -86,6 +95,7 @@
                         {% endif %}
                         An admin checks the review before approving the service.
                     </div>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -196,6 +206,9 @@
 {% endif %}
 <script>
     // The service projects the user owns: offered by name, saved by ID
+    // Service projects that already have a service: {uuid: service name}
+    window.USED_PROJECTS = {{ (used_projects or {}) | tojson }};
+    window.REVIEW_TICKET_AUTO = {{ 'true' if review_ticket_auto else 'false' }};
     window.MY_SERVICE_PROJECTS = {{ (current_user.service_projects if current_user else []) | default([], true) | selectattr('owner') | list | tojson }};
 </script>
 <script src="{{ url_for('static', filename='js/canvas.js') }}"></script>

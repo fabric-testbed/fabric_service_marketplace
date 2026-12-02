@@ -301,11 +301,22 @@ author's docs.
 ### Web Service (security review, approved by an admin)
 
 For a service that already has its own public address and its own login or
-tokens. First request a security review on the FABRIC help desk (the form links
-to it, `PORTAL_WEB_SERVICE_REVIEW_URL`). On the registration form pick the
-service project it belongs to (one you own), choose **Web Service**, and enter
-its web address and the review's ticket number (e.g. `ABC-123`, or a link to the
-ticket). Nothing to install.
+tokens. On the registration form pick the service project it belongs to (one you
+own, with no service yet), choose **Web Service** and enter its web address.
+Nothing to install.
+
+The security review is a request on the FABRIC help desk:
+- **Filed by the portal** when `PORTAL_JIRA_USER` and `PORTAL_JIRA_API_TOKEN`
+  are set in `portal.env` (an Atlassian account with access to the help desk and
+  an API token from https://id.atlassian.com/manage-profile/security/api-tokens).
+  The request goes to service desk `PORTAL_JIRA_SERVICE_DESK_ID` (2), request type
+  `PORTAL_JIRA_REVIEW_REQUEST_TYPE_ID` (134), raised on behalf of the registrant
+  when Jira knows them as a customer, otherwise by the portal's account with the
+  registrant named. A new web address, or registering again after a rejection,
+  files a new request. If the help desk cannot be reached nothing is saved.
+- **Filed by the author** otherwise: they request the review
+  (`PORTAL_WEB_SERVICE_REVIEW_URL`) and enter its ticket number (e.g. `ABC-123`,
+  or a link to the ticket) on the form.
 
 The request is saved as *Waiting for approval*: it is not listed, and only its
 owner and the admins can open its page. An admin checks the review ticket (linked
@@ -409,7 +420,9 @@ then `sudo bash restart.sh`.
   issues service tokens for those only. Every service belongs to exactly one
   service project.
 - Only an **owner, lead or creator** of a service project can register a
-  service under it. Users who own none see "You do not own any service project"
+  service under it, and each service project has **one service**
+  (`PORTAL_ONE_SERVICE_PER_PROJECT`, default true; services that already
+  shared a project keep it). Users who own none see "You do not own any service project"
   with a button to request one. Ownership is read from FABRIC at sign-in, so someone newly made an
   owner logs out and signs in again.
 - A **Web Service** is listed only after an admin approves it.

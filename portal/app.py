@@ -8,6 +8,7 @@ from flask_wtf.csrf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
+import jira_client
 from models import db, User
 
 csrf = CSRFProtect()
@@ -110,7 +111,8 @@ def create_app():
                 'access_help_url': app.config['ACCESS_HELP_URL'],
                 'service_project_request_url': app.config['SERVICE_PROJECT_REQUEST_URL'],
                 'web_service_review_url': app.config['WEB_SERVICE_REVIEW_URL'],
-                'jira_ticket_url': app.config['JIRA_TICKET_URL']}
+                'jira_ticket_url': app.config['JIRA_TICKET_URL'],
+                'review_ticket_auto': jira_client.enabled()}
 
     # Create tables, and add columns introduced after a database was created
     with app.app_context():

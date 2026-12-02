@@ -69,15 +69,18 @@ URL, TLS cert, IP allowlist and secret in one call.
 ## Registering a FABRIC service
 
 1. **Service project.** Every service belongs to one FABRIC service project, and
-   only an owner (or lead, or creator) of that project can register it. Authors
+   only an owner (or lead, or creator) of that project can register it. Each
+   service project has one service (`PORTAL_ONE_SERVICE_PER_PROJECT`). Authors
    who own none request one on the FABRIC help desk (the form links to it,
    `PORTAL_SERVICE_PROJECT_REQUEST_URL`), then refresh their projects.
 2. **Kind of service:** a **Node Service** or a **Web Service** (below).
 3. **Details:** name, description, and for node services the nodes and widget.
 
-A Web Service also needs a **security review**: the author requests it on the
-FABRIC help desk (`PORTAL_WEB_SERVICE_REVIEW_URL`) and enters the ticket number
-on the form. It is saved as *Waiting for approval* and listed only after an
+A Web Service also needs a **security review** on the FABRIC help desk. With a
+help desk account set up (`PORTAL_JIRA_USER`, `PORTAL_JIRA_API_TOKEN`) the
+portal files it when the service is registered and shows its ticket number;
+without one the author files it (`PORTAL_WEB_SERVICE_REVIEW_URL`) and enters the
+ticket number on the form. It is saved as *Waiting for approval* and listed only after an
 admin has checked the ticket and the web address and approved it on the Admin
 page; this applies to admins' own web services too.
 

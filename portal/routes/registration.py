@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from sqlalchemy.orm.attributes import flag_modified
 from flask import Blueprint, request, jsonify, session, redirect, render_template, current_app, url_for
 
+import jira_client
 from access import author_page, author_api
 from models import Service, User, SERVICE_AUTH_MODES, db
 from template_generator import generate_flask_template
@@ -59,7 +60,36 @@ def _validate_projects(access_project_ids, service):
     owned = {p['uuid'] for p in _owned_service_projects()}
     if project not in owned and project != service.access_project_id:
         return "Choose a service project that you own."
+    # One service per service project. A service keeps the project it has (some
+    # registered before this rule share one); choosing another needs a free one.
+    if project != service.access_project_id and current_app.config['ONE_SERVICE_PER_PROJECT']:
+        other = _service_using_project(project, service)
+        if other:
+            return (f"The service project already has a service, {other.display_name}. Each service "
+                    "project has one service: choose another project or request a new one.")
     return None
+
+
+def _service_using_project(project, service=None):
+    """The service (other than `service`) that belongs to `project`, or None."""
+    query = Service.query.filter(db.or_(Service.access_project_id == project,
+                                        Service.access_project_ids_json.contains(f'"{project}"')))
+    if service is not None and service.id is not None:
+        query = query.filter(Service.id != service.id)
+    return query.first()
+
+
+def _used_projects(service=None):
+    """{project uuid: service name} for the service projects the user owns that already
+    have a service (other than `service`): the form offers them greyed out."""
+    used = {}
+    if not current_app.config['ONE_SERVICE_PER_PROJECT']:
+        return used
+    for p in _owned_service_projects():
+        other = _service_using_project(p['uuid'], service)
+        if other:
+            used[p['uuid']] = other.display_name
+    return used
 
 
 def _set_project(service, access_project_ids):
@@ -149,10 +179,20 @@ def _apply_service_input(service, data):
         if error:
             return error
         # The security review on the FABRIC help desk that an admin checks before approving
-        ticket = _review_ticket(data.get('review_ticket'))
-        if not ticket:
-            return ("Enter the ticket number of the security review request for this web "
-                    "service (for example ABC-123).")
+        if jira_client.enabled():
+            # Filed by the portal (_file_review_ticket) once the form is valid: for a new web
+            # service, a new web address, or one that was rejected. Otherwise the same review.
+            if (service.auth_mode == 'link' and service.link_url == url and service.review_ticket
+                    and service.status != 'rejected'):
+                ticket = service.review_ticket
+            else:
+                ticket = None
+                service.needs_review_ticket = True
+        else:
+            ticket = _review_ticket(data.get('review_ticket'))
+            if not ticket:
+                return ("Enter the ticket number of the security review request for this web "
+                        "service (for example ABC-123).")
         # Like every service it belongs to a service project the author owns
         access_project_ids = data.get('access_project_ids') or []
         error = _validate_projects(access_project_ids, service)
@@ -203,6 +243,36 @@ def _apply_service_input(service, data):
     return None
 
 
+def _file_review_ticket(service):
+    """File the security review of a web service on the FABRIC help desk, if the portal
+    files them and this one needs a new one. Returns an error message or None."""
+    if not getattr(service, 'needs_review_ticket', False):
+        return None
+    user = session['portal_user']
+    project = service.access_project_name or service.access_project_id
+    base = request.host_url.rstrip('/')
+    description = "\n".join([
+        "Security review of a Web Service registered on the FABRIC Service Marketplace.",
+        "",
+        f"Service: {service.display_name} ({base}/available_services/{service.name})",
+        f"Web address: {service.link_url}",
+        f"Service project: {project} ({service.access_project_id})",
+        f"Registered by: {user.get('name')} <{user.get('email') or 'no email'}> (FABRIC {user.get('uuid')})",
+        f"Description: {service.description or '-'}",
+        "",
+        service.details or "",
+        "",
+        f"Approve or reject it on the Marketplace's Admin page: {base}/admin",
+    ]).strip()
+    ticket, error = jira_client.create_review_request(
+        f"Security review: {service.display_name} (FABRIC Service Marketplace web service)",
+        description, on_behalf_of=user.get('email'))
+    if error:
+        return error
+    service.review_ticket = ticket
+    return None
+
+
 def _template_for(service):
     """The Flask app the author runs on their nodes, or None for website links."""
     if service.auth_mode == 'link':
@@ -218,7 +288,7 @@ def _template_for(service):
 @registration_bp.route('/register_service')
 @author_page
 def register_service_page():
-    return render_template('register_service.html')
+    return render_template('register_service.html', used_projects=_used_projects())
 
 
 @registration_bp.route('/api/register_service', methods=['POST'])
@@ -247,6 +317,9 @@ def register_service():
     error = _apply_service_input(service, data)
     if error:
         return jsonify({"error": error}), 400
+    error = _file_review_ticket(service)
+    if error:
+        return jsonify({"error": error}), 502
 
     db.session.add(service)
     db.session.commit()
@@ -255,6 +328,7 @@ def register_service():
         "status": service.status,
         "message": "Service registered successfully.",
         "url": f"/available_services/{service_name}",
+        "review_ticket": service.review_ticket,
         "flask_template": _template_for(service)
     }), 201
 
@@ -307,7 +381,8 @@ def edit_service_page(service_name):
     }
     return render_template('register_service.html',
                            edit_mode=True,
-                           service_data=service_data)
+                           service_data=service_data,
+                           used_projects=_used_projects(service))
 
 
 @registration_bp.route('/api/update_service', methods=['POST'])
@@ -326,6 +401,10 @@ def update_service():
     if error:
         db.session.rollback()
         return jsonify({"error": error}), 400
+    error = _file_review_ticket(service)
+    if error:
+        db.session.rollback()
+        return jsonify({"error": error}), 502
     service.updated_at = datetime.utcnow()
     db.session.commit()
 

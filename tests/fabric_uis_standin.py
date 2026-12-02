@@ -170,3 +170,26 @@ def tokens_create():
     return jsonify({"data": [{"id_token": make_token(user['uuid'], scope=scope, lifetime=lifetime,
                                                      project=project_id)}],
                     "size": 1, "type": "token"})
+
+
+# ── Stand-in for the FABRIC help desk (Jira Service Management) ──
+
+JIRA_USER, JIRA_TOKEN = 'marketplace-bot', 'jira-test-token'
+JIRA_REQUESTS = []                          # every request body it accepted
+JIRA_CUSTOMERS = {'author@example.org'}     # who requests may be raised on behalf of
+
+
+@app.route('/rest/servicedeskapi/request', methods=['POST'])
+def servicedesk_request():
+    """Like Jira Service Management: basic auth, and raiseOnBehalfOf must be a customer."""
+    auth = request.authorization
+    if not auth or (auth.username, auth.password) != (JIRA_USER, JIRA_TOKEN):
+        return jsonify({"errorMessage": "Unauthorized"}), 401
+    body = request.get_json() or {}
+    if body.get('raiseOnBehalfOf') and body['raiseOnBehalfOf'] not in JIRA_CUSTOMERS:
+        return jsonify({"errorMessage": "The user is not a customer of this service desk"}), 400
+    fields = body.get('requestFieldValues') or {}
+    if not body.get('serviceDeskId') or not body.get('requestTypeId') or not fields.get('summary'):
+        return jsonify({"errorMessage": "Missing fields"}), 400
+    JIRA_REQUESTS.append(body)
+    return jsonify({"issueKey": f"FSR-{100 + len(JIRA_REQUESTS)}"}), 201

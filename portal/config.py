@@ -59,6 +59,10 @@ class Config:
 
     # The FABRIC portal, where users ask to join a project (<url>/projects/<uuid>)
     FABRIC_PORTAL_URL = os.environ.get('FABRIC_PORTAL_URL', 'https://portal.fabric-testbed.net').rstrip('/')
+    # Each service project has one service (on by default). Services that already
+    # shared a project keep it; only new registrations and project changes are checked.
+    ONE_SERVICE_PER_PROJECT = os.environ.get('PORTAL_ONE_SERVICE_PER_PROJECT', 'true').strip().lower() not in ('0', 'false', 'no')
+
     # Registering a service, step 1: every service needs a FABRIC service project.
     # Users who own none ask for one with this form (FABRIC help desk).
     SERVICE_PROJECT_REQUEST_URL = os.environ.get(
@@ -69,6 +73,15 @@ class Config:
     WEB_SERVICE_REVIEW_URL = os.environ.get(
         'PORTAL_WEB_SERVICE_REVIEW_URL',
         'https://fabric-testbed.atlassian.net/servicedesk/customer/portal/2/group/52/create/134').strip()
+    # Filing that review automatically (jira_client.py): a help desk account and API
+    # token, the service desk and the request type of the security review form
+    # (".../portal/2/group/52/create/134" = service desk 2, request type 134).
+    # Without a user and token the owner files it and enters the ticket number.
+    JIRA_URL = os.environ.get('PORTAL_JIRA_URL', 'https://fabric-testbed.atlassian.net').strip().rstrip('/')
+    JIRA_USER = os.environ.get('PORTAL_JIRA_USER', '').strip()
+    JIRA_API_TOKEN = os.environ.get('PORTAL_JIRA_API_TOKEN', '').strip()
+    JIRA_SERVICE_DESK_ID = os.environ.get('PORTAL_JIRA_SERVICE_DESK_ID', '2').strip()
+    JIRA_REVIEW_REQUEST_TYPE_ID = os.environ.get('PORTAL_JIRA_REVIEW_REQUEST_TYPE_ID', '134').strip()
     # Where admins open a review ticket: <url><ticket>. Empty = the ticket is shown without a link.
     JIRA_TICKET_URL = os.environ.get(
         'PORTAL_JIRA_TICKET_URL', 'https://fabric-testbed.atlassian.net/browse/').strip()
