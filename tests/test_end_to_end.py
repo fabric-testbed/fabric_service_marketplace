@@ -1623,6 +1623,9 @@ def test_user_menu_and_my_services_actions(portal, service):
     assert 'href="/available_services/echo-svc">View</a>' in page
     assert 'href="/edit_service/echo-svc">Edit</a>' in page
     assert 'id="delete-modal"' in page and 'confirm(' not in page and 'alert(' not in page
+    # Owners of a service project can still request more: from My Services and the user menu
+    assert 'id="request-service-project-btn"' in page and 'Request another service project' in page
+    assert 'id="request-service-project-link"' in page
     # The service page no longer repeats who is logged in
     assert 'Logged in as' not in client.get('/available_services/echo-svc').get_data(as_text=True)
 

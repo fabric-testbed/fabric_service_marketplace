@@ -80,6 +80,9 @@
                                 {% else %}
                                 <li><span class="dropdown-item-text small text-muted">None yet</span></li>
                                 {% endfor %}
+                                {% if service_project_request_url %}
+                                <li><a class="dropdown-item small" id="request-service-project-link" href="{{ service_project_request_url }}" target="_blank" rel="noopener">Request a{{ 'nother' if current_user.service_projects else '' }} service project &#8599;</a></li>
+                                {% endif %}
                                 <li><a class="dropdown-item topbar-panel-danger" href="#" id="logout-link">Log out</a></li>
                             </ul>
                         </div>
