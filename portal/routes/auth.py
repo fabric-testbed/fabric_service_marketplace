@@ -47,7 +47,8 @@ def _default_landing(user):
 def _start_session(identity, signed_in_with):
     """Create/update the user and log them in. Returns (session_user, error).
     signed_in_with: 'fabric' (Sign in with FABRIC) or 'token' (pasted token)."""
-    user = get_or_create_user(identity["uuid"], identity["name"], identity.get("email"))
+    user = get_or_create_user(identity["uuid"], identity["name"], identity.get("email"),
+                              fabric_admin=identity.get("fabric_admin", False))
 
     if not user.is_active:
         log_auth_attempt(
@@ -207,6 +208,10 @@ def token_test():
     from routes.services import _allowed_projects
     existing = User.query.filter_by(fabric_uuid=identity['uuid']).first()
     role = existing.role if existing else 'user'
+    if identity.get('fabric_admin'):
+        role = 'admin'   # what their next login gives them
+    elif existing and existing.admin_from_fabric:
+        role = 'user'
     usable = [{"name": svc.name, "auth_mode": svc.auth_mode}
               for svc in Service.query.filter_by(status='active').order_by(Service.name)
               if svc.auth_mode == 'link' or can_use_service(identity, _allowed_projects(svc))]

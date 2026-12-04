@@ -26,7 +26,7 @@
             {% for svc in services %}
             <tr>
                 <td>
-                    {% if svc.status == 'requested' %}{{ svc.display_name }}{% else %}<a href="/edit_service/{{ svc.name }}">{{ svc.display_name }}</a>{% endif %}
+                    {% if svc.status in ('requested', 'retired') %}{{ svc.display_name }}{% else %}<a href="/edit_service/{{ svc.name }}">{{ svc.display_name }}</a>{% endif %}
                 </td>
                 <td>{{ (svc.description or '')[:60] }}{% if (svc.description or '')|length > 60 %}...{% endif %}</td>
                 <td>
@@ -52,6 +52,8 @@
                         {% if form_url %}<div class="small mt-1"><a href="{{ form_url }}" target="_blank" rel="noopener">Security review form</a></div>{% endif %}
                     {% elif svc.status == 'rejected' %}
                         <span class="badge bg-danger" title="An admin did not approve its web address. Edit it to ask again.">Rejected</span>
+                    {% elif svc.status == 'retired' %}
+                        <span class="badge bg-dark" title="An admin retired it: it is not listed and cannot be used. Ask an admin to restore it.">Retired</span>
                     {% elif active[svc.id] %}
                         <span class="badge bg-success">Active</span>
                     {% elif active[svc.id] is not none %}
@@ -62,12 +64,14 @@
                 <td class="text-nowrap">
                     {% if svc.status != 'requested' %}
                     <a class="btn btn-sm btn-outline-primary" href="/available_services/{{ svc.name }}">View</a>
-                    <a class="btn btn-sm btn-outline-primary" href="/edit_service/{{ svc.name }}">Edit</a>
+                    {% if svc.status != 'retired' %}<a class="btn btn-sm btn-outline-primary" href="/edit_service/{{ svc.name }}">Edit</a>{% endif %}
                     {% endif %}
+                    {% if svc.status != 'retired' or current_user.role == 'admin' %}
                     <button class="btn btn-sm btn-outline-danger delete-svc-btn"
                             data-name="{{ svc.name }}" data-title="{{ svc.display_name }}">
                         {{ 'Withdraw' if svc.status == 'requested' else 'Delete' }}
                     </button>
+                    {% endif %}
                 </td>
             </tr>
             {% endfor %}

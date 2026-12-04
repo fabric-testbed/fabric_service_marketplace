@@ -1,3 +1,4 @@
+from datetime import datetime
 from functools import wraps
 
 from flask import Blueprint, request, jsonify, session, redirect, render_template, abort, current_app
@@ -169,6 +170,37 @@ def change_link_url(service_name):
     return jsonify({"ok": True})
 
 
+@admin_bp.route('/admin/services/<service_name>/retire', methods=['POST'])
+@admin_required
+def retire_service(service_name):
+    """Take a listed service down: it is no longer listed and its widgets can no longer
+    be called, but it is kept (with its service project and usage log) and can be
+    restored. Its owner cannot delete it or bring it back."""
+    service = Service.query.filter_by(name=service_name).first_or_404()
+    # Only while it is still listed: one statement, so a concurrent change cannot slip in
+    changed = (Service.query.filter_by(id=service.id, status='active')
+               .update({'status': 'retired', 'updated_at': datetime.utcnow()},
+                       synchronize_session=False))
+    db.session.commit()
+    if not changed:
+        return jsonify({"error": "Only a listed service can be retired. Reload the page."}), 409
+    return jsonify({"ok": True, "status": "retired"})
+
+
+@admin_bp.route('/admin/services/<service_name>/restore', methods=['POST'])
+@admin_required
+def restore_service(service_name):
+    """List a retired service again, as it was."""
+    service = Service.query.filter_by(name=service_name).first_or_404()
+    changed = (Service.query.filter_by(id=service.id, status='retired')
+               .update({'status': 'active', 'updated_at': datetime.utcnow()},
+                       synchronize_session=False))
+    db.session.commit()
+    if not changed:
+        return jsonify({"error": "This service is not retired. Reload the page."}), 409
+    return jsonify({"ok": True, "status": "active"})
+
+
 @admin_bp.route('/admin/users/<int:user_id>/toggle_active', methods=['POST'])
 @admin_required
 def toggle_user_active(user_id):
@@ -187,6 +219,8 @@ def set_user_role(user_id):
     if new_role not in ('admin', 'user'):
         return jsonify({"error": "Invalid role"}), 400
     user.role = new_role
+    # Set by hand now: logins no longer change it (except to make a facility operator an admin)
+    user.admin_from_fabric = False
     db.session.commit()
     return jsonify({"ok": True, "role": user.role})
 

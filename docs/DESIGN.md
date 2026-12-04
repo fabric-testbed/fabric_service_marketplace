@@ -151,10 +151,14 @@ Grid of service cards with icon, name, description, owner, status, and a "Websit
 - **Node service, not logged in**: a Log in button (returns to the service page after login).
 
 ### 4.8 My Services Page (`/my_services`)
-Auth required. Lists the logged-in user's services with node-name badges, status (Active / Inactive for node services; Waiting for approval / Rejected for website links), and View, Edit and Delete buttons. Delete asks first, in a dialog on the page.
+Auth required. Lists the logged-in user's services with node-name badges, status (Active / Inactive for node services; Waiting for approval / Rejected for website links; Retired), and View, Edit and Delete buttons. Delete asks first, in a dialog on the page.
 
 ### 4.9 Admin Dashboard (`/admin`)
 Admin role only. View all users, all services, and audit logs (auth + usage).
+
+Who is an admin: users made one with `flask seed-admin` or *Promote*, and FABRIC facility operators. At every login the portal reads the user's FABRIC roles (`/people/<uuid>`); holders of a role in `PORTAL_ADMIN_FABRIC_ROLES` (default `facility-operators`, empty turns it off) get `role = 'admin'` with `admin_from_fabric = 1`, and lose it again at the first login after FABRIC takes the role away. Admins made by hand are never demoted by a login; *Promote*/*Demote* and `seed-admin` clear `admin_from_fabric`.
+
+**Retiring a service** (admins only): *Retire* on a listed service (`POST /admin/services/<name>/retire`) sets `status = 'retired'`: it is no longer listed, its page is shown only to its owner and admins (with a *Retired* note and no widgets), widget calls are refused (403), and its nodes are no longer health-checked. It keeps its service project, settings and usage log, and *Restore* (`.../restore`) lists it again as it was. Its owner sees *Retired* on My Services but cannot edit, restore or delete it (changing its project or deleting it would free the project for a new service); `update_service` first locks the service with a statement that matches only a service that is not retired (so a retirement either came first and the edit is refused, or waits for the edit), then reads it again and only then applies the edit. Admins can delete it.
 
 ---
 
@@ -168,6 +172,7 @@ CREATE TABLE users (
     username        TEXT NOT NULL,
     email           TEXT,
     role            TEXT NOT NULL DEFAULT 'user',   -- 'admin' | 'user'
+    admin_from_fabric BOOLEAN NOT NULL DEFAULT 0,   -- admin only through a FABRIC role (facility operators)
     is_active       BOOLEAN NOT NULL DEFAULT TRUE,
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     last_login_at   TIMESTAMP
@@ -193,7 +198,7 @@ CREATE TABLE services (
     nodes_json              TEXT,           -- JSON array of {name, ipv6, port}; "ipv6" holds a FABnetv6 or FABNetv4 address
     icon_color              TEXT DEFAULT '#3B82F6',
     canvas_json             TEXT NOT NULL,  -- JSON array of widget configs
-    status                  TEXT NOT NULL DEFAULT 'active',  -- 'active' | 'pending' | 'rejected' (the last two: website links only)
+    status                  TEXT NOT NULL DEFAULT 'active',  -- 'active' | 'requested' | 'pending' | 'rejected' (website links only) | 'retired' (by an admin)
     created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -461,12 +466,14 @@ Widget endpoints are validated at registration: they must be plain paths startin
 | `GET /register_service/success/<name>` | Author | Success page + template |
 | `GET /my_services` | Author | Owner's services list |
 | `PUT /api/services/<name>` | Owner or admin | (legacy) Update service |
-| `DELETE /api/services/<name>` | Owner or admin | Delete service |
+| `DELETE /api/services/<name>` | Owner or admin | Delete service (a retired one: admins only) |
 | `GET /available_services` | None | Gallery (usable services first; the others are marked Request access) |
 | `GET /available_services/<name>` | None (token gate) | Service page (404 for a link that is not approved, except for its owner and admins) |
 | `GET/POST /available_services/<name>/proxy/<widget_id>` | Service session | Proxy to backend |
 | `GET /admin` | Admin | Admin dashboard, with the website links waiting for approval |
 | `POST /admin/services/<name>/review` | Admin | Approve or reject a website link (`decision`: `approve` / `reject`; an approval names the `link_url` and `review_ticket` the admin was shown and is refused with 409 if either has changed) |
+| `POST /admin/services/<name>/retire` | Admin | Retire a listed service (409 if it is not listed) |
+| `POST /admin/services/<name>/restore` | Admin | List a retired service again (409 if it is not retired) |
 | `POST /admin/users/<id>/toggle_active` | Admin | Enable/disable user |
 | `POST /admin/users/<id>/set_role` | Admin | Change user role |
 | `GET /admin/auth_log` | Admin | Auth log viewer |

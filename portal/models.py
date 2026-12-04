@@ -20,6 +20,10 @@ class User(db.Model):
     username = db.Column(db.String, nullable=False)
     email = db.Column(db.String)
     role = db.Column(db.String, nullable=False, default='user')  # 'admin' | 'user'
+    # True while `role` is 'admin' only because FABRIC gives the user one of
+    # PORTAL_ADMIN_FABRIC_ROLES (facility operators): checked again at every login, and
+    # taken away with that role. Admins made by hand (seed-admin, Promote) are not touched.
+    admin_from_fabric = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     last_login_at = db.Column(db.DateTime)
@@ -53,6 +57,8 @@ class Service(db.Model):
     canvas_json = db.Column(db.Text, nullable=False)  # JSON array of widgets
     # 'active' | 'requested' (web service asked for: only a project, until an admin completes
     # it from the security review) | 'pending' / 'rejected' (web services from before requests)
+    # | 'retired' (taken down by its owner or an admin: kept, with its project and usage log,
+    # but not listed and not callable; can be restored)
     status = db.Column(db.String, nullable=False, default='active')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow)

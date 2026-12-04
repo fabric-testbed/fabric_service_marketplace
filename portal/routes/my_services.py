@@ -28,6 +28,9 @@ def delete_service(service_name):
     me = User.query.get(session['portal_user']['id'])
     if service.owner_id != session['portal_user']['id'] and not (me and me.role == 'admin'):
         return jsonify({"error": "Not authorized to delete this service."}), 403
+    if service.status == 'retired' and not (me and me.role == 'admin'):
+        # Deleting it would free its service project for a new service
+        return jsonify({"error": "This service was retired by an admin; only an admin can delete it."}), 403
 
     db.session.delete(service)
     db.session.commit()

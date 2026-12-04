@@ -187,6 +187,9 @@ If it fails, see [Troubleshooting](#troubleshooting).
 portal$ sudo FLASK_APP=app.py venv/bin/flask seed-admin "<your FABRIC UUID>"
 ```
 
+FABRIC facility operators are admins without this step: the portal checks their FABRIC
+roles at every login (`PORTAL_ADMIN_FABRIC_ROLES`, default `facility-operators`).
+
 ### 2c. Optional: check the gateway's certificate
 
 Instead of `GATEWAY_TLS_VERIFY=false`, let the portal trust exactly the

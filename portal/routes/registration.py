@@ -219,8 +219,10 @@ def _apply_service_input(service, data):
         service.node_port = int(nodes[0]['port'])
         service.nodes_json = json.dumps(nodes)
         service.canvas_json = json.dumps(widgets)
-        # Apps on FABRIC nodes need no approval
-        service.status = 'active'
+        # Apps on FABRIC nodes need no approval; a retired one stays retired (only an
+        # admin restores it)
+        if service.status != 'retired':
+            service.status = 'active'
 
     service.auth_mode = auth_mode
     service.title = title or None
@@ -230,6 +232,8 @@ def _apply_service_input(service, data):
     service.icon_color = data.get('icon_color', '#3B82F6')
     return None
 
+
+RETIRED = "This service was retired by an admin and cannot be changed. Ask an admin to restore it."
 
 PROJECT_TAKEN = ("The service project already has a service: another one was registered "
                  "under it just now. Choose another project or request a new one.")
@@ -450,7 +454,8 @@ def preview_template():
 @author_page
 def edit_service_page(service_name):
     service = Service.query.filter_by(name=service_name).first_or_404()
-    if service.owner_id != session['portal_user']['id']:
+    if service.owner_id != session['portal_user']['id'] or service.status == 'retired':
+        # A retired service cannot be edited (see update_service): its page says why
         return redirect(url_for('services.service_page', service_name=service.name))
 
     # Build the service data for pre-filling the form
@@ -491,12 +496,28 @@ def update_service():
         return jsonify({"error": "Service not found."}), 404
     if service.owner_id != session['portal_user']['id']:
         return jsonify({"error": "You don't own this service."}), 403
+    # Lock the service first, and only while it is not retired: changing a retired one
+    # (its project above all, which would free the old one for a new service) would get
+    # around the retirement, and only an admin restores it. Nothing is changed in the
+    # session yet, so this statement writes only updated_at. Once it has run, a
+    # retirement (one statement, for a listed service only) waits for this edit to
+    # finish; one that came first makes it match no row.
+    saved = (Service.query.filter(Service.id == service.id, Service.status != 'retired')
+             .update({'updated_at': datetime.utcnow()}, synchronize_session=False))
+    if not saved:
+        db.session.rollback()
+        return jsonify({"error": RETIRED}), 403
+    # Edit what is saved now, not what was read before the lock (an admin may have
+    # approved, rejected or retired it in between)
+    db.session.refresh(service)
+    if service.status == 'retired':
+        db.session.rollback()
+        return jsonify({"error": RETIRED}), 403
 
     error = _apply_service_input(service, data)
     if error:
         db.session.rollback()
         return jsonify({"error": error}), 400
-    service.updated_at = datetime.utcnow()
     if not _commit_service():
         return jsonify({"error": PROJECT_TAKEN}), 409
 

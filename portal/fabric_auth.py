@@ -174,9 +174,13 @@ def _fetch_identity(auth, invalid):
         current_app.logger.warning("FABRIC UIS /projects failed: %s", e)
         return None, "Could not get your projects from FABRIC. Please try again later."
 
+    # Facility operators (PORTAL_ADMIN_FABRIC_ROLES) are portal admins
+    fabric_admin = bool({r.get("name", "") for r in roles} & current_app.config['ADMIN_FABRIC_ROLES'])
+
     return {"uuid": uuid, "name": name, "email": email,
             "project_ids": sorted(user_project_ids),
-            "service_projects": service_projects}, None
+            "service_projects": service_projects,
+            "fabric_admin": fabric_admin}, None
 
 
 def _fetch_service_projects(uis, auth, uuid):
@@ -208,10 +212,22 @@ def _fetch_service_projects(uis, auth, uuid):
             return found
 
 
-def get_or_create_user(fabric_uuid, username, email=None):
+def apply_fabric_admin(user, fabric_admin):
+    """A facility operator (see PORTAL_ADMIN_FABRIC_ROLES) is an admin; one who is no
+    longer one stops being an admin, unless an admin made them one by hand."""
+    if fabric_admin:
+        if user.role != 'admin':
+            user.role = 'admin'
+            user.admin_from_fabric = True
+    elif user.admin_from_fabric:
+        user.role = 'user'
+        user.admin_from_fabric = False
+
+
+def get_or_create_user(fabric_uuid, username, email=None, fabric_admin=False):
     """
     Find existing user by FABRIC UUID, or create a new one.
-    Updates username/email on every login.
+    Updates username/email, and admin from FABRIC roles, on every login.
     Returns the User ORM object.
     """
     user = User.query.filter_by(fabric_uuid=fabric_uuid).first()
@@ -226,9 +242,11 @@ def get_or_create_user(fabric_uuid, username, email=None):
             username=username,
             email=email,
             role='user',
+            admin_from_fabric=False,
             last_login_at=datetime.utcnow()
         )
         db.session.add(user)
+    apply_fabric_admin(user, fabric_admin)
     db.session.commit()
     return user
 

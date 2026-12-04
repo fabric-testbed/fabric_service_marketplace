@@ -27,10 +27,13 @@ def _upgrade_database():
         'allow_owner_email': 'BOOLEAN NOT NULL DEFAULT 0',
         'review_ticket': 'VARCHAR',
     }
+    user_columns = {c['name'] for c in db.inspect(db.engine).get_columns('users')}
     with db.engine.begin() as conn:
         for name, ddl in new_columns.items():
             if name not in existing:
                 conn.execute(db.text(f'ALTER TABLE services ADD COLUMN {name} {ddl}'))
+        if 'admin_from_fabric' not in user_columns:
+            conn.execute(db.text('ALTER TABLE users ADD COLUMN admin_from_fabric BOOLEAN NOT NULL DEFAULT 0'))
         conn.execute(db.text("UPDATE services SET auth_mode = 'fabric_token' "
                              "WHERE auth_mode NOT IN ('fabric_token', 'link')"))
         # One service per project. A table from before it was keyed by the service is
@@ -141,6 +144,8 @@ def create_app():
         user = User.query.filter_by(fabric_uuid=fabric_uuid).first()
         if user:
             user.role = 'admin'
+            # Made admin by hand now: losing a FABRIC role no longer takes it away
+            user.admin_from_fabric = False
             print(f"Promoted existing user '{user.username}' to admin.")
         else:
             user = User(

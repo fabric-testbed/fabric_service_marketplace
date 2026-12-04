@@ -56,6 +56,9 @@ USERS = [
     # In two service projects
     {"uuid": "55555555-5555-5555-5555-555555555555", "name": "TestTwoProjects",
      "email": "two@example.org", "project_ids": [SECOND_SERVICE_PROJECT, CONSUMER_PROJECT]},
+    # A FABRIC facility operator (a plain FABRIC role): a portal admin
+    {"uuid": "77777777-7777-7777-7777-777777777777", "name": "TestOperator",
+     "email": "operator@example.org", "project_ids": [], "fabric_roles": ["facility-operators"]},
 ]
 
 # Every token the stand-in Credential Manager issued: (user uuid, project id, comment)
@@ -131,6 +134,7 @@ def people(uuid):
     if not user or user['uuid'] != uuid:
         return jsonify({"errors": [{"message": "Invalid token"}]}), 401
     roles = [{"name": f"{pid}-pm"} for pid in user['project_ids']]
+    roles += [{"name": name} for name in user.get('fabric_roles', [])]
     return jsonify({"results": [{"uuid": user['uuid'], "roles": roles}]})
 
 

@@ -21,8 +21,8 @@ _stop = threading.Event()
 
 
 def service_nodes(service):
-    """[(ipv6, port), ...] for a node service; [] for a website link."""
-    if service.auth_mode == 'link':
+    """[(ipv6, port), ...] for a node service; [] for a website link or a retired service."""
+    if service.auth_mode == 'link' or service.status == 'retired':
         return []
     if service.nodes_json:
         return [(n['ipv6'], int(n['port'])) for n in json.loads(service.nodes_json)]
@@ -67,14 +67,15 @@ def node_up(app, node):
 
 
 def statuses(app, services):
-    """{service.id: True (Active) / False (Inactive) / None (website link)}"""
+    """{service.id: True (Active) / False (Inactive) / None (website link, retired)}"""
     with _lock:
         missing = {n for s in services for n in service_nodes(s) if n not in _results}
     check_nodes(app, missing)
     out = {}
     for s in services:
         nodes = service_nodes(s)
-        out[s.id] = None if s.auth_mode == 'link' else any(node_up(app, n) for n in nodes)
+        out[s.id] = (None if s.auth_mode == 'link' or s.status == 'retired'
+                   else any(node_up(app, n) for n in nodes))
     return out
 
 
