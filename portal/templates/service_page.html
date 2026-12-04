@@ -4,6 +4,7 @@
 <div class="row justify-content-center">
     <div class="col-md-8">
         <h2>{{ service.display_name }}
+            {% if service.status == 'retired' %}<span class="badge bg-dark fs-6 align-middle">Retired</span>{% endif %}
             {% if active %}<span class="badge bg-success fs-6 align-middle">Active</span>
             {% elif active is not none %}<span class="badge bg-secondary fs-6 align-middle">Inactive</span>{% endif %}
         </h2>
@@ -19,6 +20,11 @@
         {% elif service.status == 'rejected' %}
         <div class="alert alert-danger py-2 small">
             An admin did not approve this service's web address. Its owner can change it to ask again.
+        </div>
+        {% elif service.status == 'retired' %}
+        <div class="alert alert-secondary py-2 small">
+            This service was retired by an admin. It is not listed and cannot be used; only its owner
+            and admins can see this page.
         </div>
         {% endif %}
         <p class="text-muted">{{ service.description }}</p>

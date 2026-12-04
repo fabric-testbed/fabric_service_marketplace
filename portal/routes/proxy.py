@@ -93,6 +93,8 @@ def widget_proxy(service_name, widget_id):
         return jsonify({"error": "Service not found"}), 404
     if service.auth_mode == 'link':
         return jsonify({"error": "This service is hosted elsewhere; open its link instead."}), 400
+    if service.status != 'active':
+        return jsonify({"error": "This service has been retired and can no longer be used."}), 403
 
     bearer_token, error = _service_token(service)
     if error:

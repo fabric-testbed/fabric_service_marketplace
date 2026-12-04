@@ -88,7 +88,7 @@ def service_page(service_name):
 
     user = current_user()
     if service.status != 'active':
-        # Waiting for approval, or rejected: only its owner and admins can look at it
+        # Waiting for approval, rejected or retired: only its owner and admins can look at it
         if not user or not (user['id'] == service.owner_id or _is_admin(user)):
             abort(404)
 
@@ -116,7 +116,8 @@ def service_page(service_name):
 
     authenticated = bool(session.get(session_key))
     consumer_name = session.get(session_key, {}).get('name', '')
-    widgets = json.loads(service.canvas_json) if authenticated else []
+    # A retired service's widgets cannot be called (see proxy), so none are shown
+    widgets = json.loads(service.canvas_json) if authenticated and service.status != 'retired' else []
 
     # Parse nodes for dropdown
     nodes = []

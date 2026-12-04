@@ -191,6 +191,8 @@
                                 <span class="badge bg-warning">Waiting for approval</span>
                             {% elif svc.status == 'rejected' %}
                                 <span class="badge bg-danger">Rejected</span>
+                            {% elif svc.status == 'retired' %}
+                                <span class="badge bg-dark">Retired</span>
                             {% elif active[svc.id] %}
                                 <span class="badge bg-success">Active</span>
                             {% elif active[svc.id] is not none %}
@@ -202,6 +204,13 @@
                             {% if svc.auth_mode == 'link' and svc.status != 'requested' %}
                             <button class="btn btn-xs btn-outline-primary" type="button" data-bs-toggle="collapse"
                                     data-bs-target="#change-url-{{ svc.id }}">Change web address</button>
+                            {% endif %}
+                            {% if svc.status == 'active' %}
+                            <button class="btn btn-xs btn-outline-warning admin-retire-svc" data-name="{{ svc.name }}"
+                                    data-action="retire" title="Stop listing it and stop its widgets; it is kept and can be restored">Retire</button>
+                            {% elif svc.status == 'retired' %}
+                            <button class="btn btn-xs btn-outline-success admin-retire-svc" data-name="{{ svc.name }}"
+                                    data-action="restore" title="List it again">Restore</button>
                             {% endif %}
                             <button class="btn btn-xs btn-outline-danger admin-delete-svc"
                                     data-name="{{ svc.name }}">Delete</button>
@@ -398,6 +407,18 @@ document.querySelectorAll('form.change-url').forEach(form => {
         if (resp.ok) { window.location.reload(); return; }
         const data = await resp.json().catch(() => ({}));
         form.querySelector('.change-url-error').textContent = data.error || 'That did not work. Please reload the page.';
+    });
+});
+
+document.querySelectorAll('.admin-retire-svc').forEach(btn => {
+    btn.addEventListener('click', async () => {
+        const name = btn.dataset.name, action = btn.dataset.action;
+        if (action === 'retire' && !confirm(`Retire service "${name}"? It will no longer be listed or usable until it is restored.`)) return;
+        btn.disabled = true;
+        const resp = await fetch(`/admin/services/${encodeURIComponent(name)}/${action}`, {method: 'POST'});
+        if (resp.ok) { window.location.reload(); return; }
+        btn.disabled = false;
+        alert((await resp.json().catch(() => ({}))).error || 'That did not work. Please reload the page.');
     });
 });
 

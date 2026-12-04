@@ -2006,3 +2006,177 @@ def test_pasted_token_for_any_allowed_project_of_an_older_service(portal, servic
     client.get('/available_services/two-project-svc')
     resp = client.get('/available_services/two-project-svc/proxy/w1')
     assert resp.status_code == 401 and 'another project' in resp.json['error']
+
+
+# ── Admins from FABRIC roles ──
+
+def test_facility_operator_is_admin(portal, fabric_uis):
+    from models import User
+    operator = next(u for u in fabric_uis_standin.USERS if u['name'] == 'TestOperator')
+    client = portal.test_client()
+    login(client, 'TestOperator')
+    assert client.get('/admin').status_code == 200
+    with portal.app_context():
+        row = User.query.filter_by(fabric_uuid=operator['uuid']).first()
+        assert (row.role, row.admin_from_fabric) == ('admin', True)
+
+    # No longer a facility operator: no longer an admin at the next login
+    operator['fabric_roles'] = []
+    try:
+        login(client, 'TestOperator')
+        assert client.get('/admin').status_code == 403
+        with portal.app_context():
+            row = User.query.filter_by(fabric_uuid=operator['uuid']).first()
+            assert (row.role, row.admin_from_fabric) == ('user', False)
+    finally:
+        operator['fabric_roles'] = ['facility-operators']
+
+
+def test_seed_admin_keeps_admin_after_fabric_role_is_gone(portal):
+    from models import User
+    operator = next(u for u in fabric_uis_standin.USERS if u['name'] == 'TestOperator')
+    client = portal.test_client()
+    login(client, 'TestOperator')   # admin from FABRIC
+    result = portal.test_cli_runner().invoke(args=['seed-admin', operator['uuid']])
+    assert result.exit_code == 0, result.output
+    operator['fabric_roles'] = []
+    try:
+        login(client, 'TestOperator')
+        assert client.get('/admin').status_code == 200
+    finally:
+        operator['fabric_roles'] = ['facility-operators']
+        with portal.app_context():
+            from models import db
+            row = User.query.filter_by(fabric_uuid=operator['uuid']).first()
+            row.role, row.admin_from_fabric = 'user', False
+            db.session.commit()
+
+
+def test_hand_made_admin_stays_admin_without_fabric_role(portal):
+    client = portal.test_client()
+    with as_admin(portal, client, 'TestOutsider'):
+        login(client, 'TestOutsider')   # logs in again: not a facility operator
+        assert client.get('/admin').status_code == 200
+
+
+def test_operator_role_can_be_turned_off(portal, monkeypatch):
+    monkeypatch.setitem(portal.config, 'ADMIN_FABRIC_ROLES', set())
+    client = portal.test_client()
+    login(client, 'TestOperator')
+    assert client.get('/admin').status_code == 403
+
+
+# ── Retiring a service (admins only) ──
+
+def _retire_payload(port):
+    return {
+        'service_name': 'retire-svc', 'description': 'to be retired',
+        'access_project_ids': [CONSUMER_PROJECT],
+        'nodes': [{'name': 'n1', 'ipv6': '::1', 'port': port}],
+        'widgets': [{'id': 'w1', 'type': 'form', 'label': 'Echo GET', 'endpoint': '/api/echo',
+                     'method': 'GET', 'input_fields': []}],
+    }
+
+
+def test_admin_retires_and_restores_a_service(portal, service, node):
+    from models import Service, UsageLog
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    assert owner.post('/api/register_service', json=_retire_payload(node['port'])).status_code == 201
+
+    consumer = portal.test_client()
+    login(consumer, 'TestConsumer')
+    assert b'Echo GET' in consumer.get('/available_services/retire-svc').data
+    assert consumer.get('/available_services/retire-svc/proxy/w1').status_code == 200
+
+    # Owners cannot retire their own service, nor can other users
+    assert owner.post('/admin/services/retire-svc/retire').status_code == 403
+    assert consumer.post('/admin/services/retire-svc/retire').status_code == 403
+
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        resp = admin.post('/admin/services/retire-svc/retire')
+        assert resp.status_code == 200 and resp.json['status'] == 'retired'
+        assert admin.post('/admin/services/retire-svc/retire').status_code == 409
+        assert b'Restore' in admin.get('/admin').data
+
+        # Not listed, not open to users, widgets cannot be called (even with access granted before)
+        assert b'retire-svc' not in consumer.get('/available_services').data
+        assert consumer.get('/available_services/retire-svc').status_code == 404
+        assert consumer.get('/available_services/retire-svc/proxy/w1').status_code == 403
+
+        # The owner sees it as retired, cannot delete it, and editing it keeps it retired
+        assert b'Retired' in owner.get('/my_services').data
+        assert b'retired by an admin' in owner.get('/available_services/retire-svc').data
+        assert owner.delete('/api/services/retire-svc').status_code == 403
+        # ...and cannot change it: moving it to another project would free its project
+        assert owner.get('/edit_service/retire-svc').status_code == 302
+        edit = dict(_retire_payload(node['port']), description='edited', auth_mode='fabric_token',
+                    access_project_ids=[])
+        resp = owner.post('/api/update_service', json=edit)
+        assert resp.status_code == 403 and 'retired' in resp.json['error']
+        with portal.app_context():
+            svc = Service.query.filter_by(name='retire-svc').first()
+            assert (svc.status, svc.description) == ('retired', 'to be retired')
+            assert svc.project_claim is None or svc.project_claim.project_id == CONSUMER_PROJECT
+            assert UsageLog.query.filter_by(service_id=svc.id).count() >= 1   # kept
+
+        resp = admin.post('/admin/services/retire-svc/restore')
+        assert resp.status_code == 200 and resp.json['status'] == 'active'
+        assert admin.post('/admin/services/retire-svc/restore').status_code == 409
+
+    assert b'retire-svc' in consumer.get('/available_services').data
+    assert consumer.get('/available_services/retire-svc/proxy/w1').status_code == 200
+    assert owner.delete('/api/services/retire-svc').status_code == 200
+
+
+def test_old_users_table_is_upgraded(tmp_path):
+    import sqlite3
+    db_file = tmp_path / 'old_users.db'
+    conn = sqlite3.connect(db_file)
+    conn.execute("""CREATE TABLE users (id INTEGER PRIMARY KEY, fabric_uuid VARCHAR NOT NULL UNIQUE,
+        username VARCHAR NOT NULL, email VARCHAR, role VARCHAR NOT NULL, is_active BOOLEAN NOT NULL,
+        created_at DATETIME, last_login_at DATETIME)""")
+    conn.execute("INSERT INTO users (fabric_uuid, username, role, is_active) VALUES ('u', 'Old', 'admin', 1)")
+    conn.commit()
+    conn.close()
+    env = dict(os.environ, PORTAL_ENV_FILE='/nonexistent', PORTAL_SECRET_KEY='k',
+               PORTAL_DATABASE_URI=f'sqlite:///{db_file}')
+    subprocess.run([sys.executable, '-c', 'import app'], cwd=os.path.join(ROOT, 'portal'),
+                   env=env, check=True, capture_output=True)
+    conn = sqlite3.connect(db_file)
+    # A hand-made admin from before stays one, and is not taken for a facility operator
+    assert conn.execute("SELECT role, admin_from_fabric FROM users").fetchone() == ('admin', 0)
+
+
+def test_retirement_during_an_edit_is_not_undone(portal, node, monkeypatch):
+    """An owner edits a web service read while it was still waiting for approval; meanwhile
+    an admin approves and retires it. Switching it to a node service must not list it again."""
+    import routes.registration as registration
+    from datetime import datetime as real_datetime
+    from models import Service, User, db
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')   # creates the author's user row
+    with portal.app_context():
+        author_id = User.query.filter_by(fabric_uuid=USER_IDS['TestAuthor']).first().id
+        db.session.add(Service(name='stale-edit', owner_id=author_id, auth_mode='link',
+                               link_url='https://example.org/', status='pending', canvas_json='[]'))
+        db.session.commit()
+
+    class RetiredMeanwhile:
+        """The admin's retirement lands just after the edit read the service."""
+        @staticmethod
+        def utcnow():
+            with db.engine.begin() as conn:
+                conn.execute(db.text("UPDATE services SET status = 'retired' WHERE name = 'stale-edit'"))
+            return real_datetime.utcnow()
+
+    monkeypatch.setattr(registration, 'datetime', RetiredMeanwhile)
+    edit = dict(_retire_payload(node['port']), service_name='stale-edit', auth_mode='fabric_token')
+    resp = owner.post('/api/update_service', json=edit)
+    assert resp.status_code == 403 and 'retired' in resp.json['error']
+    with portal.app_context():
+        svc = Service.query.filter_by(name='stale-edit').first()
+        assert (svc.status, svc.auth_mode) == ('retired', 'link')
+        db.session.delete(svc)
+        db.session.commit()

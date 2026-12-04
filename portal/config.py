@@ -99,6 +99,11 @@ class Config:
     MEMBERSHIP_REFRESH_SECONDS = int(os.environ.get('PORTAL_MEMBERSHIP_REFRESH_SECONDS', '300'))
     # Only projects of this type give access to services (their tokens have scope "service")
     SERVICE_PROJECT_TYPE = os.environ.get('PORTAL_SERVICE_PROJECT_TYPE', 'service').strip()
+    # FABRIC roles whose holders are portal admins, separated by commas (checked at every
+    # login; losing the role takes admin away again). '' = only admins made in the portal.
+    ADMIN_FABRIC_ROLES = {r.strip() for r in
+                          os.environ.get('PORTAL_ADMIN_FABRIC_ROLES', 'facility-operators').split(',')
+                          if r.strip()}
 
     # Only FABRIC tokens with this "scope" claim are accepted ('' = any).
     # 'service' tokens can only identify the user; 'resource' tokens can create slices.
