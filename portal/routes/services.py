@@ -116,8 +116,9 @@ def service_page(service_name):
 
     authenticated = bool(session.get(session_key))
     consumer_name = session.get(session_key, {}).get('name', '')
-    # A retired service's widgets cannot be called (see proxy), so none are shown
-    widgets = json.loads(service.canvas_json) if authenticated and service.status != 'retired' else []
+    # Only an approved service's widgets can be called (see proxy): a retired one, or one
+    # waiting for its security review, shows none
+    widgets = json.loads(service.canvas_json) if authenticated and service.status == 'active' else []
 
     # Parse nodes for dropdown
     nodes = []

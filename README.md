@@ -40,7 +40,8 @@ git clone https://github.com/fabric-testbed/fabric_service_marketplace.git
 └────────────────────────────┘
 ```
 
-Website links don't use the gateway: the portal just links to them.
+Public services don't use the gateway: the portal calls a public API directly
+(HTTPS, public addresses only) and only links to a public website.
 
 | Folder | Runs on | Config file | Deploy |
 |---|---|---|---|
@@ -73,29 +74,32 @@ URL, TLS cert, IP allowlist and secret in one call.
    service project has one service (`PORTAL_ONE_SERVICE_PER_PROJECT`). Authors
    who own none request one on the FABRIC help desk (the form links to it,
    `PORTAL_SERVICE_PROJECT_REQUEST_URL`), then refresh their projects.
-2. **Kind of service:** a **Node Service** or a **Web Service** (below).
-3. **Details:** name, description, and for node services the nodes and widget.
+2. **Where does it run?** On FABRIC nodes over FABnet (FABnetv6 or FABNetv4),
+   or at a public address (public IP or DNS name). And: **does it have its own
+   web interface?** There are no service types; the form shows the fields that
+   follow from these answers (below).
+3. **Details:** name, description, and the nodes or public address; the widget
+   and Flask app for every service without a public web interface.
 
-A Web Service is **requested** in one click: the owner picks the service project
-and clicks **Request web service**, which saves the request and opens the FABRIC
-help desk's security review form (or files the review itself, with a help desk
-account: `PORTAL_JIRA_USER`, `PORTAL_JIRA_API_TOKEN`). The name, web address and
-description go in the review. Once it is done an admin adds the service from the
-Admin page, owned by the requester. Its owner edits everything but the web
-address; **Request address change** opens the help desk's review form instead,
-and an admin applies the reviewed address on the Admin page.
+**Every service gets a security review**, wherever it runs. Submitting the form
+saves the service as *Waiting for security review* and opens the FABRIC help
+desk's security review form, filled in with what was registered (or files the
+review itself, with a help desk account: `PORTAL_JIRA_USER`,
+`PORTAL_JIRA_API_TOKEN`). An admin approves it on the Admin page, and only then
+is it listed and usable. Changing where an approved service runs (nodes, ports
+or address) or its widget's endpoint or method sends it for review again; other edits are saved at once. Services
+that were already listed before reviews covered every service stay listed.
 
-## Two kinds of service
+## Where a service runs
 
-| | **Node Service** (`fabric_token`) | **Web Service** (`link`, security review, approved by an admin) |
-|---|---|---|
-| Use when | The service runs on the author's slice VMs | Already a website behind FABRIC sign-in (FABRIC account or token) |
-| Who checks the user | The portal (login and service project membership); optionally also the node (checks the token with FABRIC, on by default) | The portal shows the link to members of the service project only; the website checks the user's FABRIC sign-in itself |
-| Node receives | `Authorization: Bearer <user's FABRIC service token>` + `X-Fabric-User-Uuid/Name` | — (not proxied) |
-| Registered by | an owner of the service project: name, project, nodes (FABnetv6 or FABNetv4 address), widget. Listed at once | an owner of the service project requests it (project only); an admin adds name, web address and description from the security review |
-| Author runs | the generated `app.py` (built from the form), `service_node/example_app.py`, or their own existing API (any path) | nothing |
-| Usable without the portal | Yes, from any VM on the same FABnet: `curl -H "Authorization: Bearer $FABRIC_TOKEN" http://[node]:8080/...` | Yes, it's a website |
-| Health check | `GET /health` on the node, no token needed | — |
+| | **FABnet** (on FABRIC nodes) | **Public, no web interface** (Public API) | **Public, own web interface** |
+|---|---|---|---|
+| Use when | The service runs on the author's slice VMs, on FABnetv6 or FABNetv4. If it has a web UI, the Flask app goes in front of it (browsers cannot reach FABnet) | An API, tool or program at a public IP/DNS name | A website behind FABRIC sign-in (FABRIC account or token) |
+| Users reach it | through its page here; the portal relays widget calls via the gateway | through its page here; the portal calls `https://<address><endpoint>` directly (no gateway) | they open its address; the portal only links to it |
+| Who checks the user | the portal (login and service project membership); optionally also the app (checks the token with FABRIC, on by default) | same | the portal shows the link to members of the service project; the website checks FABRIC sign-in itself |
+| App receives | `Authorization: Bearer <user's FABRIC service token>` + `X-Fabric-User-Uuid/Name` | same, over HTTPS only | — |
+| Author runs | the generated `app.py`, `service_node/example_app.py`, or their own API (any path) | the same, served over HTTPS | nothing |
+| Health check | `GET /health` on each node, through the gateway | `GET <address>/health`, directly | — |
 
 Browser cookies and headers never reach the node.
 

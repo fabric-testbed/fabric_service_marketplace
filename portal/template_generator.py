@@ -3,7 +3,7 @@ Generates the Flask app a service author runs on their node. It has the same
 four parts as the reference example service_node/example_app.py: setup, a
 /health endpoint, an optional FABRIC token check, and one route per widget that
 reads the widget's input fields and returns its output fields (to fill in).
-Website links have no node app.
+Public websites (services with their own web interface) have no app.
 """
 import keyword
 import re

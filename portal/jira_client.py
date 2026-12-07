@@ -1,6 +1,7 @@
 """
 FABRIC help desk (Jira Service Management): files the security review request
-for a Web Service when it is registered, so the owner does not have to.
+for a service when it is registered (or where it runs changes), so the owner does
+not have to.
 
 Off until PORTAL_JIRA_USER and PORTAL_JIRA_API_TOKEN are set; the registration
 form then asks the owner for the ticket number instead.

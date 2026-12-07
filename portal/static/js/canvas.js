@@ -1,48 +1,65 @@
 /**
- * Widget builder logic for /register_service
- * Access mode (fabric_token / link), then for node-based services
- * one Input Form widget with instructions, per-field help text and output fields.
+ * Registration form for /register_service and /edit_service.
+ * There are no service types: the owner says where the service runs (FABnet or a
+ * public address) and whether it has its own web interface, and the form shows the
+ * fields that follow. Every service but a public website gets one Input Form widget
+ * and the generated Flask app.
  */
 
 let currentWidget = null;
 
-// ── Kind of service: fabric_token (Node Service, on the author's nodes) or link (Web Service, a website behind FABRIC sign-in; approved by an admin) ──
+// ── Where it runs, and whether it has a web interface ──
 
+function getHosting() {
+    const checked = document.querySelector('input[name="hosting"]:checked');
+    return checked ? checked.value : 'fabnet';
+}
+
+function hasWebInterface() {
+    const checked = document.querySelector('input[name="web-interface"]:checked');
+    return !!checked && checked.value === 'yes';
+}
+
+// link: users open a public website; fabric_token: users call it from its page here
+// (through the gateway on FABnet, which browsers cannot reach, or directly at its
+// public address)
 function getAuthMode() {
-    const checked = document.querySelector('input[name="auth-mode"]:checked');
-    return checked ? checked.value : 'fabric_token';
-}
-
-function setAuthMode(mode) {
-    const radio = document.getElementById(`mode-${mode}`);
-    if (radio) radio.checked = true;
-    applyAuthMode();
-}
-
-// A new web service is only requested: its project, then one click (requestWebService)
-function isRequest() {
-    return getAuthMode() === 'link' && !window.EDIT_MODE;
+    return getHosting() === 'public' && hasWebInterface() ? 'link' : 'fabric_token';
 }
 
 function submitLabel() {
-    if (isRequest()) return 'Request web service';
-    return window.EDIT_MODE ? 'Update Service' : 'Register Service';
+    return window.EDIT_MODE ? 'Update Service' : 'Submit for review';
 }
 
-function applyAuthMode() {
+function applyMode() {
+    const isPublic = getHosting() === 'public';
     const isLink = getAuthMode() === 'link';
-    // Web services (links) have no nodes, widget or code (they do have a service project);
-    // a new one has no details either: they go in its security review
-    document.getElementById('link-url-section').classList.toggle('d-none', !isLink);
-    for (const id of ['nodes-section', 'widget-section', 'preview-section']) {
+    document.getElementById('public-address-section').classList.toggle('d-none', !isPublic);
+    document.getElementById('nodes-section').classList.toggle('d-none', isPublic);
+    document.getElementById('fabnet-web-note').classList.toggle('d-none', isPublic || !hasWebInterface());
+    for (const id of ['widget-section', 'preview-section']) {
         document.getElementById(id).classList.toggle('d-none', isLink);
     }
-    document.getElementById('details-section').classList.toggle('d-none', isRequest());
+    const label = document.getElementById('svc-link-url-label');
+    const input = document.getElementById('svc-link-url');
+    const help = document.getElementById('svc-link-url-help');
+    if (isLink) {
+        label.textContent = 'Web address of the service';
+        input.placeholder = 'https://myservice.example.org';
+        help.textContent = 'Where users open it. The portal lists it and links to this address; ' +
+            'users sign in there with their FABRIC account.';
+    } else {
+        label.textContent = 'Address of your Flask app';
+        input.placeholder = 'https://api.example.org:8443';
+        help.textContent = 'The HTTPS address the portal calls (a DNS name or public IP, with the port ' +
+            'if it is not 443). The widget endpoint is added to it, e.g. …/api/service_config.';
+    }
     document.getElementById('register-btn').textContent = submitLabel();
     schedulePreview();
 }
 
-document.querySelectorAll('input[name="auth-mode"]').forEach(r => r.addEventListener('change', applyAuthMode));
+document.querySelectorAll('input[name="hosting"], input[name="web-interface"]')
+    .forEach(r => r.addEventListener('change', applyMode));
 
 // ── Live preview ──
 
@@ -70,7 +87,7 @@ async function updatePreview() {
         return;
     }
 
-    const nodes = collectNodes();
+    const nodes = getHosting() === 'fabnet' ? collectNodes() : [];
     const port = nodes.length > 0 ? nodes[0].port : 8080;
 
     statusEl.textContent = 'Updating...';
@@ -81,6 +98,7 @@ async function updatePreview() {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({widgets: validWidgets, port: port,
+                                  hosting: getHosting(), web_interface: hasWebInterface(),
                                   auth_mode: getAuthMode(), access_project_ids: previewProjects()})
         });
         const data = await resp.json();
@@ -457,7 +475,11 @@ function loadServiceData(data) {
             for (const of_ of w.output_fields) addOutputFieldRow(outList, of_);
         }
     }
-    setAuthMode(data.auth_mode || 'fabric_token');
+    document.getElementById(`hosting-${data.hosting || 'fabnet'}`).checked = true;
+    // A FABnet service always goes through the Flask app; whether there is a web interface
+    // behind it is not stored, so the answer starts at No
+    document.getElementById(data.auth_mode === 'link' ? 'web-interface-yes' : 'web-interface-no').checked = true;
+    applyMode();
 }
 
 // ── Initialize ──
@@ -469,6 +491,7 @@ if (window.EDIT_MODE && window.SERVICE_DATA) {
     addNodeRow();
     // Auto-create the widget form (Input Form, GET, /api/service_config)
     createWidgetCard('form');
+    applyMode();
 }
 
 // ── Field errors: shown on the field itself, which is scrolled into view ──
@@ -539,7 +562,7 @@ function nodeProblem() {
 // ── Register / Update ──
 
 // Open a tab now, while the click still counts (browsers block tabs opened later),
-// and point it at the security review form once the request is saved.
+// and point it at the security review form once the service is saved.
 function openReviewTab() {
     return window.REVIEW_TICKET_AUTO ? null : window.open('about:blank', '_blank');
 }
@@ -551,46 +574,9 @@ function showReviewForm(tab, formUrl) {
     return false;
 }
 
-async function requestWebService() {
-    const errorDiv = document.getElementById('register-error');
-    const accessProjects = collectProjects();
-    if (accessProjects.length === 0) {
-        fieldError(document.getElementById('svc-project'), 'Please choose the service project for the web service.');
-        return;
-    }
-    const tab = openReviewTab();
-    const btn = document.getElementById('register-btn');
-    btn.disabled = true;
-    btn.textContent = 'Requesting...';
-    try {
-        const resp = await fetch('/api/request_web_service', {
-            method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({access_project_ids: accessProjects})
-        });
-        const data = await resp.json();
-        if (!resp.ok) {
-            if (tab) tab.close();
-            errorDiv.textContent = data.error || 'The request did not go through.';
-            errorDiv.classList.remove('d-none');
-            return;
-        }
-        showReviewForm(tab, data.review_form_url);
-        // The success page links to the form too, in case the tab was blocked
-        window.location.href = data.url;
-    } catch (e) {
-        if (tab) tab.close();
-        errorDiv.textContent = 'Could not reach the portal. Please check your connection and try again.';
-        errorDiv.classList.remove('d-none');
-    } finally {
-        btn.disabled = false;
-        btn.textContent = submitLabel();
-    }
-}
-
 document.getElementById('register-btn').addEventListener('click', async () => {
     const errorDiv = document.getElementById('register-error');
     clearFieldErrors();
-    if (isRequest()) return requestWebService();
 
     const titleInput = document.getElementById('svc-title');
     const nameInput = document.getElementById('svc-name');
@@ -598,20 +584,14 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     const serviceName = nameInput.value.trim().toLowerCase();
     const description = document.getElementById('svc-desc').value.trim();
     const details = document.getElementById('svc-details').value.trim();
-    const nodes = collectNodes();
+    const hosting = getHosting();
+    const nodes = hosting === 'fabnet' ? collectNodes() : [];
     const accessProjects = collectProjects();
     const iconColor = document.getElementById('svc-color').value;
     const authMode = getAuthMode();
-    const linkInput = document.getElementById('svc-link-url');   // edit page of a web service only
-    const linkUrl = linkInput ? linkInput.value.trim() : '';
+    const linkInput = document.getElementById('svc-link-url');
+    const linkUrl = hosting === 'public' ? linkInput.value.trim() : '';
     const showError = (msg) => { errorDiv.textContent = msg; errorDiv.classList.remove('d-none'); };
-
-    if (!title) { fieldError(titleInput, 'Please give your service a name.'); return; }
-    if (!SERVICE_NAME_RE.test(serviceName)) {
-        fieldError(nameInput, 'Use lowercase letters, numbers and hyphens: 3 to 50 characters, ' +
-                              'starting and ending with a letter or number. Example: fabric-llm-service');
-        return;
-    }
 
     if (accessProjects.length === 0) {
         fieldError(document.getElementById('svc-project'),
@@ -622,13 +602,26 @@ document.getElementById('register-btn').addEventListener('click', async () => {
                            : 'Please choose the service project this service belongs to.');
         return;
     }
+    if (hosting === 'public') {
+        if (!linkUrl) { fieldError(linkInput, "Please enter the service's address."); return; }
+        if (authMode === 'fabric_token' && !linkUrl.startsWith('https://')) {
+            fieldError(linkInput, 'The address must start with https://: the portal sends users\' FABRIC tokens to it.');
+            return;
+        }
+    }
+    if (!title) { fieldError(titleInput, 'Please give your service a name.'); return; }
+    if (!SERVICE_NAME_RE.test(serviceName)) {
+        fieldError(nameInput, 'Use lowercase letters, numbers and hyphens: 3 to 50 characters, ' +
+                              'starting and ending with a letter or number. Example: fabric-llm-service');
+        return;
+    }
 
     let collectedWidgets = [];
-    if (authMode === 'link') {
-        if (!linkUrl) { fieldError(linkInput, "Please enter the service's web address."); return; }
-    } else {
-        const problem = nodeProblem();
-        if (problem) { fieldError(problem[0], problem[1]); return; }
+    if (authMode === 'fabric_token') {
+        if (hosting === 'fabnet') {
+            const problem = nodeProblem();
+            if (problem) { fieldError(problem[0], problem[1]); return; }
+        }
         collectedWidgets = collectWidgets();
         if (collectedWidgets.length === 0 || !collectedWidgets[0].label || !collectedWidgets[0].endpoint) {
             showError('Please add a widget with a label and endpoint.');
@@ -641,9 +634,12 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     }
 
     const isEdit = window.EDIT_MODE;
+    // A new service is always reviewed; an edit only if where it runs changed (the
+    // page it goes to then links to the form)
+    const tab = isEdit ? null : openReviewTab();
     const btn = document.getElementById('register-btn');
     btn.disabled = true;
-    btn.textContent = isEdit ? 'Updating...' : 'Registering...';
+    btn.textContent = isEdit ? 'Updating...' : 'Submitting...';
 
     try {
         const resp = await fetch(isEdit ? '/api/update_service' : '/api/register_service', {
@@ -653,18 +649,25 @@ document.getElementById('register-btn').addEventListener('click', async () => {
                 service_name: serviceName, title, description, details, nodes,
                 allow_owner_email: document.getElementById('svc-allow-email').checked,
                 access_project_ids: accessProjects, icon_color: iconColor,
-                widgets: collectedWidgets, auth_mode: authMode, link_url: linkUrl
+                widgets: collectedWidgets, hosting, web_interface: hasWebInterface(),
+                auth_mode: authMode, link_url: linkUrl
             })
         });
         const data = await resp.json();
         if (resp.ok) {
-            window.location.href = isEdit ? '/my_services' : `/register_service/success/${encodeURIComponent(serviceName)}`;
-        } else if (data.field === 'service_name') {
+            showReviewForm(tab, data.review_form_url);
+            const success = `/register_service/success/${encodeURIComponent(serviceName)}`;
+            window.location.href = isEdit && !data.review_needed ? '/my_services' : success;
+            return;
+        }
+        if (tab) tab.close();
+        if (data.field === 'service_name') {
             fieldError(nameInput, data.error);
         } else {
             showError(data.error || 'Operation failed.');
         }
     } catch (e) {
+        if (tab) tab.close();
         showError('Could not reach the portal. Please check your connection and try again.');
     } finally {
         btn.disabled = false;

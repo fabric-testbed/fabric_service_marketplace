@@ -68,8 +68,8 @@ class Config:
     SERVICE_PROJECT_REQUEST_URL = os.environ.get(
         'PORTAL_SERVICE_PROJECT_REQUEST_URL',
         'https://fabric-testbed.atlassian.net/servicedesk/customer/portal/2/group/11/create/41').strip()
-    # Web services need a security review: the owner files it with this form and
-    # enters the ticket number (e.g. ABC-123) on the registration form.
+    # Every service needs a security review. Without a help desk account (below) the
+    # portal opens this form for the owner, filled in with what they registered.
     WEB_SERVICE_REVIEW_URL = os.environ.get(
         'PORTAL_WEB_SERVICE_REVIEW_URL',
         'https://fabric-testbed.atlassian.net/servicedesk/customer/portal/2/group/52/create/134').strip()
@@ -112,6 +112,12 @@ class Config:
     # Service nodes must live inside one of these networks, separated by commas:
     # FABnetv6 and FABNetv4. Keep it the same as the gateway's GATEWAY_ALLOWED_TARGETS.
     SERVICE_NODE_NETWORK = os.environ.get('PORTAL_SERVICE_NODE_NETWORK', '2602:fcfb::/40,10.128.0.0/10')
+
+    # Public services without a web interface of their own: the portal calls them
+    # directly, over HTTPS, and only at public addresses. Allowing private ones (and
+    # plain http) is for development and tests only.
+    PUBLIC_SERVICE_ALLOW_PRIVATE = _bool('PORTAL_PUBLIC_SERVICE_ALLOW_PRIVATE', False)
+    PUBLIC_SERVICE_TLS_VERIFY = _tls_verify(os.environ.get('PORTAL_PUBLIC_SERVICE_TLS_VERIFY', 'true'))
 
     # The gateway that relays widget calls onto FABnetv6
     GATEWAY_URL = os.environ.get('GATEWAY_URL', '').rstrip('/')

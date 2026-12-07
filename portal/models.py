@@ -4,11 +4,23 @@ from flask_sqlalchemy import SQLAlchemy
 
 db = SQLAlchemy()
 
-# How a service decides who may call it:
-#   fabric_token  node service: app on the author's nodes; the portal passes the user's FABRIC
-#                 token (Authorization: Bearer) and the app checks it with FABRIC
-#   link          web service: a website at its own URL behind FABRIC sign-in; listed once an
-#                 admin approved it (security review ticket); the portal only links to it
+# There are no service types to choose from. The registration form asks where the
+# service runs and whether it has its own web interface; these two columns follow.
+#
+# Where it runs (Service.hosting):
+#   fabnet  on the author's FABRIC nodes, reached over FABnetv4/FABnetv6 through the gateway
+#   public  at a public address (public IP or DNS name), reached directly
+SERVICE_HOSTINGS = ('fabnet', 'public')
+#
+# How users reach it (Service.auth_mode):
+#   fabric_token  through its page here: widgets call the Flask app the author runs (the
+#                 generated one, or their own API); the portal passes the user's FABRIC
+#                 token (Authorization: Bearer) and the app may check it with FABRIC.
+#                 Every FABnet service works like this (browsers cannot reach FABnet), and
+#                 public services without a web interface of their own.
+#   link          a public service with its own web interface behind FABRIC sign-in: the
+#                 portal only links to it
+# Every service gets a security review: it is listed once an admin approved it.
 SERVICE_AUTH_MODES = ('fabric_token', 'link')
 
 
@@ -51,13 +63,17 @@ class Service(db.Model):
     node_port = db.Column(db.Integer, nullable=True)       # legacy single-node
     nodes_json = db.Column(db.Text, nullable=True)         # JSON array of {name, ipv6, port}
     auth_mode = db.Column(db.String, nullable=False, default='fabric_token')  # see SERVICE_AUTH_MODES
-    link_url = db.Column(db.String, nullable=True)       # website links only
-    review_ticket = db.Column(db.String, nullable=True)  # web services: help desk ticket of the security review
+    hosting = db.Column(db.String, nullable=False, default='fabnet')         # see SERVICE_HOSTINGS
+    # Public services only: the web address users open (link), or the base address of
+    # the API the portal calls (fabric_token), e.g. https://api.example.org:8443
+    link_url = db.Column(db.String, nullable=True)
+    review_ticket = db.Column(db.String, nullable=True)  # help desk ticket of its latest security review
     icon_color = db.Column(db.String, default='#3B82F6')
     canvas_json = db.Column(db.Text, nullable=False)  # JSON array of widgets
-    # 'active' | 'requested' (web service asked for: only a project, until an admin completes
-    # it from the security review) | 'pending' / 'rejected' (web services from before requests)
-    # | 'retired' (taken down by its owner or an admin: kept, with its project and usage log,
+    # 'active' | 'pending' (waiting for its security review: registered, or where it runs
+    # was changed) | 'rejected' (its owner can edit it to ask again) | 'requested' (a web
+    # service asked for in one click, before the details were part of registering: an
+    # admin completes it from the security review) | 'retired' (taken down by its owner or an admin: kept, with its project and usage log,
     # but not listed and not callable; can be restored)
     status = db.Column(db.String, nullable=False, default='active')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -70,6 +86,13 @@ class Service(db.Model):
     @property
     def display_name(self):
         return self.title or self.name
+
+    @property
+    def kind_label(self):
+        """Where it runs and how it is reached, in a few words (for badges)."""
+        if self.auth_mode == 'link':
+            return 'Public web interface'
+        return 'Public API' if self.hosting == 'public' else 'FABnet'
 
 
 class ServiceProjectClaim(db.Model):

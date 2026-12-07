@@ -1,7 +1,8 @@
 """
 Widget calls from the browser. The portal checks that the consumer may use the
 service, picks the target node, and hands the request to the gateway
-(gateway_client.relay), which forwards it to the node over FABnetv6.
+(gateway_client.relay), which forwards it to the node over FABnet. A public service
+(no web interface of its own) is called directly instead (public_client.call).
 
 The node receives Authorization: Bearer <the user's FABRIC service token> plus
 X-Fabric-User-* identity headers, and checks the token with FABRIC itself.
@@ -16,6 +17,7 @@ from flask import Blueprint, request, jsonify, session, current_app
 
 import credmgr_client
 import gateway_client
+import public_client
 import token_store
 from access import current_user, service_project_for
 from access import can_register
@@ -94,7 +96,9 @@ def widget_proxy(service_name, widget_id):
     if service.auth_mode == 'link':
         return jsonify({"error": "This service is hosted elsewhere; open its link instead."}), 400
     if service.status != 'active':
-        return jsonify({"error": "This service has been retired and can no longer be used."}), 403
+        if service.status == 'retired':
+            return jsonify({"error": "This service has been retired and can no longer be used."}), 403
+        return jsonify({"error": "This service can be used once an admin has approved its security review."}), 403
 
     bearer_token, error = _service_token(service)
     if error:
@@ -106,7 +110,9 @@ def widget_proxy(service_name, widget_id):
         return jsonify({"error": "Widget not found"}), 404
 
     # Build the list of allowed nodes for this service
-    if service.nodes_json:
+    if service.hosting == 'public':
+        allowed_nodes = []   # called at its public address, below
+    elif service.nodes_json:
         allowed_nodes = json.loads(service.nodes_json)
     elif service.node_ipv6 and service.node_port:
         allowed_nodes = [{"ipv6": service.node_ipv6, "port": service.node_port}]
@@ -114,12 +120,12 @@ def widget_proxy(service_name, widget_id):
         return jsonify({"error": "No nodes configured for this service"}), 400
 
     # Default to the first registered node
-    target_ipv6 = allowed_nodes[0]['ipv6']
-    target_port = int(allowed_nodes[0]['port'])
+    target_ipv6 = allowed_nodes[0]['ipv6'] if allowed_nodes else None
+    target_port = int(allowed_nodes[0]['port']) if allowed_nodes else None
 
     # If user selected a specific node, validate it against the allowed list
     node_param = request.args.get('node')
-    if node_param and ':' in node_param:
+    if node_param and ':' in node_param and allowed_nodes:
         last_colon = node_param.rfind(':')
         requested_ipv6 = node_param[:last_colon]
         try:
@@ -152,18 +158,24 @@ def widget_proxy(service_name, widget_id):
     consumer_info = session[session_key]
     resp = None
     try:
-        resp = gateway_client.relay(
-            method=widget['method'],
-            node_ipv6=target_ipv6,
-            node_port=target_port,
-            endpoint=widget['endpoint'],
-            params=forward_params,
-            json_body=json_body,
-            bearer_token=bearer_token,
-            user=consumer_info,
-        )
+        if service.hosting == 'public':
+            resp = public_client.call(
+                service.link_url, widget['method'], widget['endpoint'], params=forward_params,
+                json_body=json_body, bearer_token=bearer_token, user=consumer_info)
+        else:
+            resp = gateway_client.relay(
+                method=widget['method'],
+                node_ipv6=target_ipv6,
+                node_port=target_port,
+                endpoint=widget['endpoint'],
+                params=forward_params,
+                json_body=json_body,
+                bearer_token=bearer_token,
+                user=consumer_info,
+            )
         response_status = resp.status_code
-    except gateway_client.GatewayError:
+    except (gateway_client.GatewayError, public_client.PublicServiceError) as e:
+        current_app.logger.warning("Widget call to %s failed: %s", service.name, e)
         response_status = 502
 
     # Log usage
@@ -181,7 +193,7 @@ def widget_proxy(service_name, widget_id):
     db.session.commit()
 
     if resp is None:
-        return jsonify({"error": "Service unavailable (gateway unreachable)"}), 502
+        return jsonify({"error": "Service unavailable (it could not be reached)"}), 502
 
     # Force JSON content type to prevent XSS from proxied HTML responses
     return (

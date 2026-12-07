@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-The **FABRIC Service Marketplace** is a self-service web application for FABRIC testbed researchers. It lets authenticated authors register services, generates working Flask code automatically, and gives consumers a shareable web page per service. A service is one of two kinds (§6.1): an app on the author's FABRIC nodes, which receives each user's FABRIC service token and can check it itself (**node service**, `fabric_token`), or an existing website the portal links to (**website link**, `link`; asked for by an owner of a service project and listed once an admin has approved its web address, or added by an admin). For node services the page's widget proxies to the author's backend over FABRIC's private networks (FABnetv6 or FABNetv4). Every service belongs to one FABRIC service project and is registered by an owner of that project.
+The **FABRIC Service Marketplace** is a self-service web application for FABRIC testbed researchers. It lets authenticated authors register services, generates working Flask code automatically, and gives consumers a shareable web page per service. There are no service types to choose from (§6.1): the author says **where the service runs** (on their FABRIC nodes over FABnetv6/FABNetv4, `hosting = 'fabnet'`, or at a public IP/DNS address, `'public'`) and **whether it has its own web interface**. A public service with a web interface is only linked to (`auth_mode = 'link'`). Every other service is used through its page's widget, which calls a Flask app the author runs and passes on the user's FABRIC service token (`fabric_token`): over FABnet through the gateway, or directly at a public HTTPS address. **Every service gets a security review** (a FABRIC help desk ticket) and is listed once an admin approves it. Every service belongs to one FABRIC service project and is registered by an owner of that project.
 
 The system has three parts: the **portal** (central infrastructure, public IP), the **gateway** (a FABRIC VM with FABNetv4Ext + FABnetv6) and the authors' **service nodes**. The portal handles everything users see and relays widget calls through the gateway, which reaches service nodes over FABnetv6. It provides:
 
@@ -10,8 +10,8 @@ The system has three parts: the **portal** (central infrastructure, public IP), 
 2. A **login** for authors and consumers: a "Sign in with FABRIC" button (vouch-proxy + CILogon, the same login as the Credential Manager), plus a token test page for testing.
 3. A **registration form** with an access-mode choice, a widget builder with live Flask code preview, and an edit mode for existing services.
 4. An **available services gallery** listing all registered services.
-5. **Individual service pages** where members of a service's project use its widget (node services), or follow its link (website links).
-6. An **admin dashboard** for user/service management, approving website links, and audit logs.
+5. **Individual service pages** where members of a service's project use its widget, or follow its link (public websites).
+6. An **admin dashboard** for user/service management, approving services after their security review, and audit logs.
 
 A **SQLite database** stores persistent user identity, service ownership, and audit logs. Authentication is delegated to FABRIC UIS; the DB tracks *who* users are across token changes, *who owns what*, and *who used what*.
 
@@ -126,12 +126,12 @@ netplan (see SETUP.md).
 ### 4.3 Widget Builder (`/register_service`)
 Author required. Four areas:
 1. **Service project** (step 1): one, chosen by name from the service projects the author owns; projects that already have a service are shown greyed out with its name (one service per project, `ONE_SERVICE_PER_PROJECT`; services that already share a project keep it). The database enforces it: table `service_project_claims` has at most one row per service (its key) and per project (unique), so of two registrations at the same moment the second is refused (409), and a project change updates the service's row in place, so changes at the same moment leave only the last one; it is filled in at startup from existing services (the oldest holds a shared project) and a deleted service frees its project. An author with no project that can take a new service (owns none, or each already has a service; admins too) gets no form: `/register_service` shows only a *Request a service project* button (`SERVICE_PROJECT_REQUEST_URL`, the FABRIC help desk) and *Refresh my projects* (`/auth/fabric/start`, which reads their projects again).
-2. **What kind of service is it?** (step 2): Node Service, or Web Service. A Web Service is only requested here: `POST /api/request_web_service` with the project saves a service with `status = 'requested'` (a placeholder address `web-request-<hex>`, no web address), which holds the project, and returns `review_form_url`, the help desk form (`WEB_SERVICE_REVIEW_URL`) with `summary`/`description` for pre-filling, or files the review itself when `JIRA_USER`/`JIRA_API_TOKEN` are set (`jira_client.py`, ticket in `services.review_ticket`). An admin adds it (`POST /admin/web_requests/<name>/complete`: address, name, web address, description; one statement that applies only while it is still requested) or rejects it (`.../reject`, deleted). Owners then edit details only: the web address cannot be changed in the portal (`update_service` refuses a different one); the edit page's *Request address change* opens the help desk form (`address_change_form_url`) pre-filled with the service and its current address; once reviewed, an admin applies it (`POST /admin/services/<name>/link_url` with the new address and the `current_link_url` shown, refused with 409 if it changed meanwhile).
-3. **Service details**: service name (free text, `services.title`, up to 80 characters), the address of its page (`services.name`: lowercase letters, numbers and hyphens; filled in from the name as the author types, editable, fixed after registration), description (one line, shown on the card), an optional longer **About this service** text (`services.details`, plain text up to 4000 characters, shown on the service's page), icon color, and the service project (one, chosen by name from the service projects the author owns, leads or created; the portal refuses any other, for both kinds of service and for admins too. A service registered earlier with several projects keeps them until its project is changed). For node services also slice nodes (multi; FABnetv6 or FABNetv4 address).
-4. **Widget** (node services): one Input Form widget, GET or POST, with configurable input and output fields. Its endpoint (the path on the node) defaults to `/api/service_config`, the generated app's path, and can be changed to an existing API's own path.
-5. **Flask App Preview** (node services): live-updating preview of the generated Flask code, with Copy button.
+2. **Where does it run?** (step 2): on FABRIC nodes over FABnet, or at a public address, and does it have its own web interface? The answers set `hosting` and `auth_mode` (`_input_mode`): public + web interface → `link` (a web address, nothing else); otherwise `fabric_token` (widget and Flask app; FABnet: nodes; public: the app's HTTPS base address in `link_url`). For FABnet + web interface the form explains that browsers cannot reach FABnet and the Flask app goes in front of it. Submitting saves the service with `status = 'pending'` and files its security review (`_send_for_review`): with `JIRA_USER`/`JIRA_API_TOKEN` set, `jira_client.py` files it (ticket in `services.review_ticket`); otherwise the response's `review_form_url` is the help desk form (`WEB_SERVICE_REVIEW_URL`) with `summary`/`description` for pre-filling (service, project, requester, where it runs, endpoints), opened in a new tab. An edit sends the service back to `pending` (a new review) when it was rejected or its location (`_location`: hosting, auth mode, `link_url`, node addresses and ports, widget methods and endpoints) changed; other edits keep its status. Services listed before every service was reviewed stay listed. Rows with `status = 'requested'` (one-click web service requests from before) are still completed (`POST /admin/web_requests/<name>/complete`) or rejected by an admin.
+3. **Service details**: service name (free text, `services.title`, up to 80 characters), the address of its page (`services.name`: lowercase letters, numbers and hyphens; filled in from the name as the author types, editable, fixed after registration), description (one line, shown on the card), an optional longer **About this service** text (`services.details`, plain text up to 4000 characters, shown on the service's page), icon color, and the service project (one, chosen by name from the service projects the author owns, leads or created; the portal refuses any other, for both kinds of service and for admins too. A service registered earlier with several projects keeps them until its project is changed). For FABnet services also slice nodes (multi; FABnetv6 or FABNetv4 address); for public services the address.
+4. **Widget** (all but public websites): one Input Form widget, GET or POST, with configurable input and output fields. Its endpoint (the path on the node) defaults to `/api/service_config`, the generated app's path, and can be changed to an existing API's own path.
+5. **Flask App Preview** (all but public websites): live-updating preview of the generated Flask code, with Copy button.
 
-Problems are shown on the field they belong to (red outline, message underneath, scrolled into view); the server names the field for address problems (`"field": "service_name"`). Choosing Website link hides the nodes, widget and preview areas.
+Problems are shown on the field they belong to (red outline, message underneath, scrolled into view); the server names the field for address problems (`"field": "service_name"`). Choosing a public address hides the nodes; a public web interface also hides the widget and preview.
 
 Submits to `POST /api/register_service`.
 
@@ -139,19 +139,20 @@ Submits to `POST /api/register_service`.
 Auth required + owner. Same page as the widget builder, but pre-filled with the existing service's data and submits to `POST /api/update_service`. The name can be changed; the address of its page is read-only.
 
 ### 4.5 Registration Success Page (`/register_service/success/<service_name>`)
-Shows the service URL. Node services: the generated Flask app (same as the live preview) and how to run it. Website links: "Request sent for approval" and "nothing to install".
+Shows the service URL, "Sent for security review" with the ticket or a link to the review form, and: for services with a widget, the steps to set up the generated Flask app (where to run it; HTTPS for a public one, the FABnet port for nodes); for public websites, "nothing to install".
 
 ### 4.6 Available Services Gallery (`/available_services`)
-Grid of service cards with icon, name, description, owner, status, and a "Website link" badge for website links. Click → service page. Every active service is listed, for everyone; website links waiting for approval or rejected are not. A service the user cannot use (they are not a member of its service project) has its icon greyed and a **Request access** badge, or **Log in to use** for visitors, and is listed after the usable ones; its service page then links to the project's page on the FABRIC portal (`FABRIC_PORTAL_URL/projects/<uuid>`), where the user can ask to join. Logged-in users see their service projects above the grid. A search box filters the cards by name, description and owner, and logged-in users can tick **Only services I can use**.
+Grid of service cards with icon, name, description, owner, status, and a "Website" badge for public websites. Click → service page. Every active service is listed, for everyone; services waiting for security review or rejected are not. A service the user cannot use (they are not a member of its service project) has its icon greyed and a **Request access** badge, or **Log in to use** for visitors, and is listed after the usable ones; its service page then links to the project's page on the FABRIC portal (`FABRIC_PORTAL_URL/projects/<uuid>`), where the user can ask to join. Logged-in users see their service projects above the grid. A search box filters the cards by name, description and owner, and logged-in users can tick **Only services I can use**.
 
 ### 4.7 Individual Service Page (`/available_services/<service_name>`)
-- **Website link**: shows name/description and, for members of its service project, an "Open" link to the service's URL; others get Request access or Log in, as for node services. Nothing is proxied. While it is waiting for approval or rejected, only its owner and admins can open the page (404 for everyone else), with a banner saying so. (A link from before the project rule, with no project, is open to everyone.)
-- **Node service, logged in and in an allowed service project**: access is granted automatically; the widget is interactive. If the service has multiple nodes, a Target Node dropdown appears.
-- **Node service, logged in but not in an allowed service project**: explanation, no widget.
-- **Node service, not logged in**: a Log in button (returns to the service page after login).
+- **Public website**: shows name/description and, for members of its service project, an "Open" link to the service's URL; others get Request access or Log in, as for widget services. Nothing is proxied. (A link from before the project rule, with no project, is open to everyone.)
+- **Any service** waiting for security review, rejected or retired: only its owner and admins can open the page (404 for everyone else), with a banner saying so; its widget cannot be called until approved.
+- **Widget service, logged in and in an allowed service project**: access is granted automatically; the widget is interactive. If the service has multiple nodes, a Target Node dropdown appears.
+- **Widget service, logged in but not in an allowed service project**: explanation, no widget.
+- **Widget service, not logged in**: a Log in button (returns to the service page after login).
 
 ### 4.8 My Services Page (`/my_services`)
-Auth required. Lists the logged-in user's services with node-name badges, status (Active / Inactive for node services; Waiting for approval / Rejected for website links; Retired), and View, Edit and Delete buttons. Delete asks first, in a dialog on the page.
+Auth required. Lists the logged-in user's services with node-name badges, status (Active / Inactive; Waiting for security review / Rejected; Retired), and View, Edit and Delete buttons. Delete asks first, in a dialog on the page.
 
 ### 4.9 Admin Dashboard (`/admin`)
 Admin role only. View all users, all services, and audit logs (auth + usage).
@@ -187,8 +188,9 @@ CREATE TABLE services (
     details                 TEXT,              -- optional longer text for the service's page
     owner_id                INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     auth_mode               TEXT NOT NULL DEFAULT 'fabric_token',  -- 'fabric_token' | 'link'
-    link_url                TEXT,           -- website links only
-    review_ticket           TEXT,           -- website links only: help desk ticket of the security review
+    hosting                 TEXT NOT NULL DEFAULT 'fabnet',        -- 'fabnet' | 'public'
+    link_url                TEXT,           -- public services: web address (link) or the app's base address (fabric_token)
+    review_ticket           TEXT,           -- help desk ticket of its latest security review
     access_project_id       TEXT,           -- legacy single project (first of the list)
     access_project_name     TEXT,           -- the project's name, saved when its owner registers or edits the service; shown on Request access
     allow_owner_email       BOOLEAN NOT NULL DEFAULT 0,  -- owner's choice: show "Email the service owner" on Request access
@@ -198,7 +200,7 @@ CREATE TABLE services (
     nodes_json              TEXT,           -- JSON array of {name, ipv6, port}; "ipv6" holds a FABnetv6 or FABNetv4 address
     icon_color              TEXT DEFAULT '#3B82F6',
     canvas_json             TEXT NOT NULL,  -- JSON array of widget configs
-    status                  TEXT NOT NULL DEFAULT 'active',  -- 'active' | 'requested' | 'pending' | 'rejected' (website links only) | 'retired' (by an admin)
+    status                  TEXT NOT NULL DEFAULT 'active',  -- 'active' | 'pending' (security review) | 'rejected' | 'requested' (legacy web requests) | 'retired' (by an admin)
     created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -242,10 +244,11 @@ CREATE TABLE user_tokens (
 );
 ```
 
-For website links `nodes_json`, `node_*` and `access_project_*` are NULL and
+For public services `nodes_json` and `node_*` are NULL; for public websites
 `canvas_json` is `'[]'`. Existing databases are upgraded at start-up
-(`_upgrade_database` in `app.py`): `auth_mode` / `link_url` are added, and
-services from the removed API-key mode become `fabric_token`. An old `api_key`
+(`_upgrade_database` in `app.py`): `auth_mode` / `link_url` / `hosting` are
+added (links become `hosting = 'public'`), and services from the removed
+API-key mode become `fabric_token`. An old `api_key`
 column is left in place, unused.
 
 **Key design decisions:**
@@ -277,10 +280,10 @@ Access is decided from the identity:
 | Action | Rule |
 |---|---|
 | Register / edit services | owner, lead or creator of a service project (others are sent to request one), or admin; the service goes under one service project they own |
-| Use a node service | member of the service's project, an active FABRIC **service project** |
-| Register / edit a website link | as any service; it is listed only once approved, and a changed web address needs approval again |
-| Approve / reject a website link | admin (may be the admin's own link) |
-| Use a website link | member of the service's project (the website also checks FABRIC sign-in itself) |
+| Use a service through its widget | member of the service's project, an active FABRIC **service project** |
+| Register / edit any service | owner of its service project; listed only once approved, and a changed location needs approval again |
+| Approve / reject a service | admin (may be the admin's own service) |
+| Use a public website | member of the service's project (the website also checks FABRIC sign-in itself) |
 
 `project_ids` comes from the user's FABRIC roles (`/people/<uuid>`) and is only
 shown on `/token_test`. `service_projects` is the user's active projects
@@ -319,21 +322,21 @@ must use the same cookie name, domain and signing secret as FABRIC's own
 A logged-in user who opens a service page is granted access automatically if
 their service projects match, so there is no second login.
 
-### 6.1 Service kinds
+### 6.1 Where a service runs
 
-Chosen per service at registration (`services.auth_mode`):
+No type is chosen: `services.hosting` and `services.auth_mode` follow from the form's answers.
 
-| | `fabric_token` (node service) | `link` (website link, approved by an admin) |
-|---|---|---|
-| Portal checks project membership | yes | yes (to show the link) |
-| Node checks | optional, on by default (`CHECK_FABRIC_TOKEN`): `Authorization: Bearer` service token with FABRIC UIS + allowed projects | — |
-| Node receives | `Authorization`, `X-Fabric-User-*` | not proxied |
-| Callable without the portal | yes, from FABnetv6 or FABNetv4, with the user's own service token | yes (website) |
-| Health check | `GET /health` on the node, no token | — |
-| Registration needs | name, service project, nodes, widget | name, service project, URL; then an admin's approval |
-| Reference node app | `service_node/example_app.py` | — |
+| | FABnet (`fabnet`, `fabric_token`) | Public API (`public`, `fabric_token`) | Public website (`public`, `link`) |
+|---|---|---|---|
+| Portal checks project membership | yes | yes | yes (to show the link) |
+| Reached by | the gateway, over FABnet | the portal, directly at `link_url` + endpoint (HTTPS, public addresses only, resolved on each call, no redirects; `public_client.py`) | the user's browser |
+| App checks | optional, on by default (`CHECK_FABRIC_TOKEN`): `Authorization: Bearer` service token with FABRIC UIS + allowed projects | same | the website checks FABRIC sign-in |
+| App receives | `Authorization`, `X-Fabric-User-*` | same | not proxied |
+| Health check | `GET /health` on each node, through the gateway | `GET <link_url>/health` | — |
+| Registration needs | service project, name, nodes, widget | service project, name, HTTPS address, widget | service project, name, web address |
+| Security review | yes, before it is listed | yes | yes |
 
-With the token check on, node services are checked twice on purpose: the portal
+With the token check on, widget services are checked twice on purpose: the portal
 gates the widget, and the node checks independently because it is also reachable
 directly over FABnet. The author may turn the node's check off; the node then
 relies on the portal's check and the `X-Fabric-User-*` headers, and anyone on
@@ -392,7 +395,7 @@ aren't `service` scope, validates the `Authorization: Bearer` token with FABRIC
 UIS (`FABRIC_UIS_URL`), requires one of `ALLOWED_PROJECTS`, caches results for
 5 minutes, and reads the caller from the validated token.
 
-The registration form hides projects, nodes, widget and preview for website links.
+The registration form hides nodes for public services, and the widget and preview for public websites.
 
 ### 7.4 Live Preview
 
@@ -410,7 +413,7 @@ tailored to the widget config:
   requires one of the service's allowed projects (filled in as `ALLOWED_PROJECTS`); with `False` it lets requests through.
 - `/health` can't be used as a widget endpoint (registration refuses it).
 - A `caller()` helper (verified user with the check on; the portal's `X-Fabric-User-*` headers, marked `verified: false`, with it off); one route per widget with the configured method (`@app.route('/api/service_config', methods=['GET'])`); each input field read from `request.args` (GET) or the JSON body (POST); the configured output fields returned as `"TODO"` placeholders, or `{"status": "ok", "caller": ...}` if none; `app.run(host='::', port=<first node's port>)`.
-- Website links: no template.
+- Public websites: no template.
 
 `tests/test_end_to_end.py` runs the example and generated apps behind the
 gateway, for GET and POST.
@@ -430,7 +433,7 @@ Gateway → node:    <METHOD> http://[<ipv6>]:<port><endpoint>?...
 
 Portal (`portal/routes/proxy.py`, `portal/gateway_client.py`):
 1. The session must have `auth_<service_name>` set.
-2. Look up the service and widget; refuse website links. Find the service project that gives the user access (the first of the service's allowed projects that is one of theirs) and get the token for it: for a user who signed in with FABRIC, the one in `service_tokens` or a new one from the Credential Manager (§6); for a token-test login, the pasted token in `user_tokens`. 401 if there is none. Select the target node from `node` (validated against the service's registered nodes; defaults to the first).
+2. Look up the service and widget; refuse public websites, and services that are not active (pending review: 403). Find the service project that gives the user access (the first of the service's allowed projects that is one of theirs) and get the token for it: for a user who signed in with FABRIC, the one in `service_tokens` or a new one from the Credential Manager (§6); for a token-test login, the pasted token in `user_tokens`. 401 if there is none. Select the target node from `node` (validated against the service's registered nodes; defaults to the first). A public API is called directly at its `link_url` instead of through the gateway.
 3. Send the request to the gateway with the target, the consumer's identity and the user's token. **Browser headers and cookies are not forwarded.**
 4. Log the call to `usage_log`. Return the body with `Content-Type: application/json`.
 
@@ -470,8 +473,8 @@ Widget endpoints are validated at registration: they must be plain paths startin
 | `GET /available_services` | None | Gallery (usable services first; the others are marked Request access) |
 | `GET /available_services/<name>` | None (token gate) | Service page (404 for a link that is not approved, except for its owner and admins) |
 | `GET/POST /available_services/<name>/proxy/<widget_id>` | Service session | Proxy to backend |
-| `GET /admin` | Admin | Admin dashboard, with the website links waiting for approval |
-| `POST /admin/services/<name>/review` | Admin | Approve or reject a website link (`decision`: `approve` / `reject`; an approval names the `link_url` and `review_ticket` the admin was shown and is refused with 409 if either has changed) |
+| `GET /admin` | Admin | Admin dashboard, with the services waiting for security review |
+| `POST /admin/services/<name>/review` | Admin | Approve or reject a service waiting for review (`decision`: `approve` / `reject`; an approval names the `hosting`, `auth_mode`, `link_url`, `nodes_json`, `canvas_json` and `review_ticket` the admin was shown and is refused with 409 if any has changed) |
 | `POST /admin/services/<name>/retire` | Admin | Retire a listed service (409 if it is not listed) |
 | `POST /admin/services/<name>/restore` | Admin | List a retired service again (409 if it is not retired) |
 | `POST /admin/users/<id>/toggle_active` | Admin | Enable/disable user |
@@ -517,7 +520,8 @@ Service authors need the following on their slice nodes:
 - **Gateway isolation** — the gateway accepts calls only from the portal's IP with the shared secret, and forwards only to FABnetv6 and FABNetv4 addresses (`GATEWAY_ALLOWED_TARGETS`). It holds no user data.
 - **No header leakage** — browser cookies and headers are never forwarded to service nodes; they receive only the user's service token and identity.
 - **User tokens** — kept server-side in `user_tokens` / `service_tokens`, never in the session cookie; deleted at logout and expired with the session (4 h). FABRIC tokens may expire sooner; nodes then return 401 and the user logs in again.
-- **Website links** — their URLs must be `http(s)://`; pages open them with `rel="noopener"`. A link is listed only after an admin approved its web address. Approval checks the address and sets the status in one database statement, and an owner's change of address or review ticket always writes `pending`, so an approval can never apply to an address or ticket the admin was not shown.
+- **Security review** — every service is listed only after an admin approved it. Approval checks where it runs (hosting, mode, address, nodes) and the ticket and sets the status in one database statement, and an owner's change of location always writes `pending`, so an approval can never apply to a location the admin was not shown.
+- **Public services** — web addresses must be `http(s)://`; pages open them with `rel="noopener"`. A public API must be `https://` (it receives users' tokens) and is called only at public addresses: FABnet, private, loopback and other non-global addresses are refused at registration (IP literals) and on every call (resolved names), and redirects are not followed, so the portal cannot be turned against its own network. A name that resolves differently between the check and the connection is the remaining risk; the address is security-reviewed.
 - **Who may register** — a service can only be registered under a service project its author owns, leads or created (read from FABRIC at sign-in), one project per service.
 - **Project membership** — consumers can only use services whose project is one of their FABRIC service projects.
 - **Ownership checks** — edit/delete service endpoints verify `owner_id == session user_id` (or admin role).
