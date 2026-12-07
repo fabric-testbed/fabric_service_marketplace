@@ -26,53 +26,54 @@
             </div>
         </div>
 
-        <!-- Step 2: what kind of service: an app the portal calls on the author's nodes,
-             or a website that already exists (listed once an admin approved it). -->
+        <!-- Step 2: where the service runs, and whether it has a web interface of its own.
+             There are no service types: the fields below follow from these answers. -->
         <div class="card mb-3">
-            <div class="card-header"><strong>2. What kind of service is it?</strong></div>
+            <div class="card-header"><strong>2. Where does it run?</strong></div>
             <div class="card-body">
                 <div class="form-check mb-2">
-                    <input class="form-check-input" type="radio" name="auth-mode" id="mode-fabric_token" value="fabric_token" checked>
-                    <label class="form-check-label" for="mode-fabric_token">
-                        <strong>Node Service</strong>
-                        <div class="form-text mt-0">Runs on your FABRIC nodes (FABnetv6 or FABNetv4), on one site or
-                            many. Users call it from its page here; the portal logs them in and checks they are in
-                            your service project before passing their requests on. The generated Flask app below is
-                            a starting point. Listed as soon as you register it.</div>
+                    <input class="form-check-input" type="radio" name="hosting" id="hosting-fabnet" value="fabnet" checked>
+                    <label class="form-check-label" for="hosting-fabnet">
+                        <strong>On FABRIC nodes, over FABnet</strong>
+                        <div class="form-text mt-0">Your nodes' FABnetv6 or FABNetv4 addresses, on one site or many.
+                            FABnet is not reachable from users' browsers: the Marketplace gateway calls your service.</div>
                     </label>
                 </div>
                 <div class="form-check">
-                    <input class="form-check-input" type="radio" name="auth-mode" id="mode-link" value="link"{% if edit_mode and service_data.auth_mode != 'link' %} disabled{% endif %}>
-                    <label class="form-check-label" for="mode-link">
-                        <strong>Web Service</strong>
-                        <div class="form-text mt-0">A website that is already running behind FABRIC sign-in (users
-                            sign in there with their FABRIC account or token); users open it directly. It needs a security review: an admin approves it before it is
-                            listed for members of your service project.{% if edit_mode and service_data.auth_mode != 'link' %}
-                            To offer a web service, request one from Register.{% endif %}</div>
+                    <input class="form-check-input" type="radio" name="hosting" id="hosting-public" value="public">
+                    <label class="form-check-label" for="hosting-public">
+                        <strong>At a public address</strong>
+                        <div class="form-text mt-0">A public IP address or DNS name that anyone on the internet can reach.</div>
                     </label>
                 </div>
-                <div class="mt-3 d-none" id="link-url-section">
-                    {% if edit_mode %}
-                    <label class="form-label" for="svc-link-url">Web address of the service</label>
-                    <div class="input-group">
-                        <input type="url" id="svc-link-url" class="form-control" readonly>
-                        {% if address_change_form_url %}
-                        <a class="btn btn-outline-primary" id="address-change-btn" href="{{ address_change_form_url }}" target="_blank" rel="noopener">Request address change</a>
-                        {% endif %}
-                    </div>
-                    <div class="form-text">The web address cannot be changed here. Request address change opens the
-                        FABRIC help desk's security review form: give the new address there. It is changed once
-                        the review is approved.</div>
-                    {% else %}
-                    <div class="alert alert-info mb-0 py-2 small" id="review-form-note">
-                        <strong>One click.</strong> Choose its service project above and click <strong>Request web
-                        service</strong>. {% if review_ticket_auto %}The portal files a security review request on the
-                        FABRIC help desk; give the service's name, web address and description there.{% else %}Your request
-                        is saved and the security review form of the FABRIC help desk opens in a new tab: give the
-                        service's name, web address and description there and submit it.{% endif %} An admin adds the
-                        service once the review is done.
-                    </div>
-                    {% endif %}
+
+                <label class="form-label mt-3 mb-1"><strong>Does it have its own web interface?</strong></label>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="web-interface" id="web-interface-no" value="no" checked>
+                    <label class="form-check-label" for="web-interface-no">
+                        No: it is an API, a tool or a program
+                        <div class="form-text mt-0">Users call it from its page here. You run a small Flask app
+                            (generated below) that takes their requests and passes them to your service.</div>
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="web-interface" id="web-interface-yes" value="yes">
+                    <label class="form-check-label" for="web-interface-yes">
+                        Yes: a website users open in their browser
+                        <div class="form-text mt-0">It signs users in with their FABRIC account or token.</div>
+                    </label>
+                </div>
+                <div class="alert alert-info mt-3 mb-0 py-2 small d-none" id="fabnet-web-note">
+                    <strong>Browsers cannot reach FABnet,</strong> so users cannot open a web interface on your
+                    nodes. Put the Flask app below in front of it: users call it from the service's page
+                    here, through the gateway, and your app calls your service on the node. To offer the web
+                    interface itself, run it at a public address instead.
+                </div>
+
+                <div class="mt-3 d-none" id="public-address-section">
+                    <label class="form-label" for="svc-link-url" id="svc-link-url-label">Web address of the service</label>
+                    <input type="url" id="svc-link-url" class="form-control" placeholder="https://myservice.example.org">
+                    <div class="form-text" id="svc-link-url-help"></div>
                 </div>
             </div>
         </div>
@@ -132,7 +133,8 @@
                             + Add Node
                         </button>
                         <div class="form-text">
-                            Add the nodes in your slice where your Flask app will run.
+                            Add the nodes in your slice where your Flask app will run, with their FABnet
+                            address and the port the app listens on.
                         </div>
                     </div>
                 </div>
@@ -161,9 +163,24 @@
             </div>
         </div>
 
+        <!-- Every service gets a security review before it is listed -->
+        <div class="alert alert-warning small" id="review-note">
+            <strong>Security review.</strong>
+            {% if edit_mode %}
+            Changing where the service runs or its address sends it for security review again: it is not
+            listed until an admin approves it. Other changes are saved at once.
+            {% else %}
+            Every service is reviewed by the FABRIC team before it is listed, wherever it runs.
+            {% if review_ticket_auto %}Submitting files the review on the FABRIC help desk for you.{% else %}When you
+            submit, the security review form of the FABRIC help desk opens in a new tab, filled in with what you
+            entered here: check it and submit it there.{% endif %}
+            Until an admin approves it, only you and the admins can see the service's page.
+            {% endif %}
+        </div>
+
         <div id="register-error" class="alert alert-danger d-none"></div>
         <button id="register-btn" class="btn btn-primary btn-lg w-100">
-            {{ 'Update Service' if edit_mode else 'Register Service' }}
+            {{ 'Update Service' if edit_mode else 'Submit for review' }}
         </button>
     </div>
 </div>

@@ -232,7 +232,43 @@ get no form: Register shows only a **Request a service project** button, which o
 **Refresh my projects** reads their projects again (no new login while the
 FABRIC sign-in is valid).
 
-### Node Service (app on my FABRIC nodes)
+### Registering: where it runs, and the security review
+
+There are no service types. Step 2 of the form asks **where the service runs**
+(on FABRIC nodes over FABnet, or at a public IP/DNS address) and **whether it
+has its own web interface**:
+
+| Answer | Fields | Users |
+|---|---|---|
+| FABnet (with or without a web UI) | nodes (FABnet address, port), widget, Flask app | call it from its page; the gateway relays to the nodes. A web UI on FABnet cannot be opened from browsers: put the Flask app in front of it |
+| Public, no web interface | HTTPS address of the Flask app, widget | call it from its page; the portal calls the address directly |
+| Public, own web interface | web address | open the address; nothing to install |
+
+**Every service gets a security review.** Submitting saves it as *Waiting for
+security review* (not listed; only the owner and admins see its page) and:
+
+- **Filed by the owner** (default): the help desk's security review form
+  (`PORTAL_WEB_SERVICE_REVIEW_URL`) opens in a new tab with `summary` and
+  `description` filled in (service, project, requester, where it runs, its
+  endpoints). The success page and My Services link to it in case the tab was
+  blocked.
+- **Filed by the portal** when `PORTAL_JIRA_USER` and `PORTAL_JIRA_API_TOKEN`
+  are set in `portal.env` (an Atlassian account with access to the help desk
+  and an API token from https://id.atlassian.com/manage-profile/security/api-tokens):
+  service desk `PORTAL_JIRA_SERVICE_DESK_ID` (2), request type
+  `PORTAL_JIRA_REVIEW_REQUEST_TYPE_ID` (134), raised on behalf of the owner
+  when Jira knows them as a customer, otherwise by the portal's account. If the
+  help desk cannot be reached nothing is saved.
+
+An admin approves (or rejects) it under **Services waiting for security
+review** on the Admin page, which shows where it runs and its endpoints. The
+owner can set up the Flask app while the review is under way. Afterwards:
+changing the nodes, ports, address or the answers in step 2 sends the service
+for review again (it is unlisted until approved); other edits are saved at
+once. Editing a rejected service asks again. Services listed before reviews
+covered every service stay listed.
+
+### FABnet service (app on my FABRIC nodes)
 
 The author fills in the registration form: the service's name (free text; the
 address of its page, e.g. `fabric-llm-service`, is filled in from it and cannot
@@ -254,8 +290,8 @@ python app.py         # the code shown after registering
 - Register the node's **FABnetv6** address (`2602:fcfb:…`) or **FABNetv4**
   address (`10.128.…`) in the portal.
 - The gateway calls nodes with plain HTTP. An app that only answers HTTPS, or
-  that wants its own API key instead of a FABRIC token, cannot be a node
-  service: register it as a Web Service (below).
+  that wants its own API key instead of a FABRIC token, cannot run on FABnet:
+  run it at a public address (below).
 
 The generated app (and the reference `service_node/example_app.py`) has four
 parts:
@@ -301,46 +337,26 @@ endpoint.
 The service should explain its own use, e.g. on a page of its own or in the
 author's docs.
 
-### Web Service (requested, added by an admin after a security review)
+### Public service
 
-For a service that already has its own public address and checks FABRIC
-sign-in itself (the user's FABRIC account or token). Nothing to install.
+**No web interface (Public API).** Run the same Flask app (or your own API) on
+a machine with a public IP or DNS name, served over **HTTPS** (e.g. behind nginx
+with a Let's Encrypt certificate): the portal sends users' FABRIC tokens to it.
+Register its base address, e.g. `https://api.example.org:8443`; the widget's
+endpoint is added to it. The portal calls it directly, without the gateway,
+refuses redirects, and refuses any address that is not public (it resolves the
+name on every call; FABnet and private addresses are refused).
+`PORTAL_PUBLIC_SERVICE_ALLOW_PRIVATE=true` lifts this (and allows `http://`) for
+development and tests only.
 
-1. **Request (one click).** On the registration form the owner picks the service
-   project (one they own, with no service yet), chooses **Web Service** and clicks
-   **Request web service**. That saves a request, which takes the project, and
-   starts the security review on the FABRIC help desk:
-   - **Filed by the owner** (default): the help desk's security review form
-     (`PORTAL_WEB_SERVICE_REVIEW_URL`) opens in a new tab with `summary` and
-     `description` in its address (project, requester, request id) for
-     pre-filling. The owner gives the service's name, web address and description
-     there and submits it. The success page and My Services link to the form in
-     case the tab was blocked.
-   - **Filed by the portal** when `PORTAL_JIRA_USER` and `PORTAL_JIRA_API_TOKEN`
-     are set in `portal.env` (an Atlassian account with access to the help desk
-     and an API token from https://id.atlassian.com/manage-profile/security/api-tokens):
-     service desk `PORTAL_JIRA_SERVICE_DESK_ID` (2), request type
-     `PORTAL_JIRA_REVIEW_REQUEST_TYPE_ID` (134), raised on behalf of the requester
-     when Jira knows them as a customer, otherwise by the portal's account. If the
-     help desk cannot be reached nothing is saved.
+**Own web interface.** For a website that checks FABRIC sign-in itself (the
+user's FABRIC account or token). Nothing to install: register its web address.
+Once approved the portal lists it and links members of the service project to
+it. An admin can also change the address of a listed public service after a
+help desk review, without unlisting it (**Change web address** on the Admin page).
 
-   The request shows as *Requested* on the owner's My Services, where they can
-   withdraw it. It is not listed.
-2. **Add (admin).** Under **Web service requests** on the Admin page, once the
-   review is done, an admin clicks **Add service…**, copies the name, address of
-   its page, web address and description from the help desk request, and clicks
-   **Approve and list it**. It is listed at once for members of the service
-   project, owned by the requester. **Reject** removes the request and frees the
-   project.
-3. **Afterwards.** The owner edits the name, description and other details
-   freely. The web address cannot be changed in the portal: **Request address
-   change** opens the help desk's security review form, pre-filled with the
-   service and its current address, where the owner gives the new one. Once it
-   is reviewed, an admin applies it with **Change web address** in the Services
-   list on the Admin page (with the review's ticket number).
-
-Web services from before requests that are still *Waiting for approval* are
-approved under "Web services waiting for approval", as before.
+Web service requests from before registration took the details (*Requested*)
+are still completed or rejected by an admin under **Web service requests**.
 
 ---
 
@@ -437,7 +453,7 @@ then `sudo bash restart.sh`.
   shared a project keep it). Users who own none see "You do not own any service project"
   with a button to request one. Ownership is read from FABRIC at sign-in, so someone newly made an
   owner logs out and signs in again.
-- A **Web Service** is listed only after an admin approves it.
+- Every service is listed only after an admin approves its security review.
 - Project memberships are read from FABRIC at login and again before a service
   call once they are older than `PORTAL_MEMBERSHIP_REFRESH_SECONDS` (default
   300), so someone removed from a service project loses access within that time.

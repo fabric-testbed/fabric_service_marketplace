@@ -21,17 +21,18 @@
         {% else %}
         {% if service.status == 'pending' %}
         <div class="alert alert-warning">
-            <h4 class="alert-heading">Request sent for approval</h4>
-            <p>An admin will check the security review
-                {% if service.review_ticket %}(<strong>{{ service.review_ticket }}</strong>){% endif %}
-                and the web address of <strong>{{ service.display_name }}</strong>.
-                {% if review_form_url %}
-                The security review form of the FABRIC help desk opened in a new tab: fill it in and
-                submit it there. If it did not open:
+            <h4 class="alert-heading">Sent for security review</h4>
+            <p>Every service is reviewed by the FABRIC team before it is listed.
+                {% if service.review_ticket %}
+                The review of <strong>{{ service.display_name }}</strong> was filed on the FABRIC help desk:
+                <strong>{{ service.review_ticket }}</strong>.
+                {% elif review_form_url %}
+                The security review form of the FABRIC help desk opened in a new tab, filled in with what you
+                registered: check it and submit it there. If it did not open:
                 <a href="{{ review_form_url }}" target="_blank" rel="noopener" class="alert-link">open the security review form</a>.
                 {% endif %}
-                Once approved, it is listed for members of your service project. Until then only you
-                and the admins can see its page:</p>
+                Once an admin approves it, it is listed for members of your service project. Until then only
+                you and the admins can see its page:</p>
         {% else %}
         <div class="alert alert-success">
             <h4 class="alert-heading">Service Registered Successfully!</h4>
@@ -53,23 +54,38 @@
         </div>
         {% else %}
         <div class="alert alert-info mt-4">
-            <strong>Next steps:</strong>
-            Copy and paste the code below into <code>app.py</code> on each of the nodes
-            listed below, implement the logic of the code and then run it using
-            <code>python app.py</code>.
-            {% if nodes %}
-            <ul class="list-unstyled mt-2 mb-0">
-                {% for node in nodes %}
-                <li><code>{{ node.name }}</code> &mdash; {{ node.ipv6 }}, port {{ node.port }}</li>
-                {% endfor %}
-            </ul>
-            {% endif %}
-            <p class="mt-2 mb-0">
-                Run it with <code>pip install flask requests</code> and <code>python app.py</code>.
-                Fill in the parts marked <code>&gt;&gt;&gt; FILL IN &lt;&lt;&lt;</code>. The FABRIC token check
-                (part 3) is optional: with it on, users can also call your app directly from their own VMs with
-                <code>Authorization: Bearer &lt;FABRIC service token&gt;</code>. <code>GET /health</code>
-                shows whether the app is running.
+            <strong>Next steps: set up the Flask app</strong> (while the review is under way).
+            Your service has no web interface of its own, so users call it from its page here: the portal
+            sends their requests to this small app, which passes them to your service and returns the result.
+            <ol class="mt-2 mb-2">
+                {% if service.hosting == 'public' %}
+                <li>On the machine at <code>{{ service.link_url }}</code>, copy the code below into <code>app.py</code>.</li>
+                {% else %}
+                <li>On each of these nodes, copy the code below into <code>app.py</code>:
+                    {% if nodes %}
+                    <ul class="list-unstyled mb-0">
+                        {% for node in nodes %}
+                        <li><code>{{ node.name }}</code> &mdash; {{ node.ipv6 }}, port {{ node.port }}</li>
+                        {% endfor %}
+                    </ul>
+                    {% endif %}
+                </li>
+                {% endif %}
+                <li>Fill in the parts marked <code>&gt;&gt;&gt; FILL IN &lt;&lt;&lt;</code>: that is where the app
+                    calls your service (a program, a local API, a web interface on the same machine).</li>
+                <li>Install and run it: <code>pip install flask requests</code>, then <code>python app.py</code>.</li>
+                {% if service.hosting == 'public' %}
+                <li>Serve it over HTTPS at that address, e.g. behind nginx with a Let's Encrypt certificate:
+                    the portal sends users' FABRIC tokens to it and calls only HTTPS addresses.</li>
+                {% else %}
+                <li>Let the gateway reach its port on FABnet (open it in the node's firewall, if there is one).
+                    Browsers never reach your nodes; the gateway does, for the portal.</li>
+                {% endif %}
+            </ol>
+            <p class="mb-0">
+                The FABRIC token check (part 3) is optional: with it on, users can also call your app directly
+                with <code>Authorization: Bearer &lt;FABRIC service token&gt;</code>. <code>GET /health</code>
+                shows whether the app is running; the portal checks it every minute.
             </p>
         </div>
 

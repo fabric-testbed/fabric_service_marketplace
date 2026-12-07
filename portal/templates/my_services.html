@@ -30,8 +30,8 @@
                 </td>
                 <td>{{ (svc.description or '')[:60] }}{% if (svc.description or '')|length > 60 %}...{% endif %}</td>
                 <td>
-                    <span class="badge bg-secondary me-1">{{ {'fabric_token': 'Node Service', 'link': 'Web Service'}.get(svc.auth_mode, svc.auth_mode) }}</span>
-                    {% if svc.auth_mode == 'link' %}
+                    <span class="badge bg-secondary me-1">{{ svc.kind_label }}</span>
+                    {% if svc.hosting == 'public' %}
                         {% if svc.link_url %}<a href="{{ svc.link_url }}" target="_blank" rel="noopener" class="small">{{ svc.link_url }}</a>{% endif %}
                     {% elif svc.nodes_json %}
                         {% for node in svc.nodes_json|from_json %}
@@ -47,11 +47,12 @@
                         {% set form_url = review_form_url(svc) %}
                         {% if form_url %}<div class="small mt-1"><a href="{{ form_url }}" target="_blank" rel="noopener">Security review form</a></div>{% endif %}
                     {% elif svc.status == 'pending' %}
-                        <span class="badge bg-warning" title="Listed once an admin has approved its web address">Waiting for approval</span>
+                        <span class="badge bg-warning" title="Listed once an admin has approved its security review">Waiting for security review</span>
+                        {% if svc.review_ticket %}<div class="small mt-1 text-muted">{{ svc.review_ticket }}</div>{% endif %}
                         {% set form_url = review_form_url(svc) %}
                         {% if form_url %}<div class="small mt-1"><a href="{{ form_url }}" target="_blank" rel="noopener">Security review form</a></div>{% endif %}
                     {% elif svc.status == 'rejected' %}
-                        <span class="badge bg-danger" title="An admin did not approve its web address. Edit it to ask again.">Rejected</span>
+                        <span class="badge bg-danger" title="An admin did not approve it. Edit it to ask again.">Rejected</span>
                     {% elif svc.status == 'retired' %}
                         <span class="badge bg-dark" title="An admin retired it: it is not listed and cannot be used. Ask an admin to restore it.">Retired</span>
                     {% elif active[svc.id] %}

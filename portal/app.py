@@ -26,6 +26,7 @@ def _upgrade_database():
         'access_project_name': 'VARCHAR',
         'allow_owner_email': 'BOOLEAN NOT NULL DEFAULT 0',
         'review_ticket': 'VARCHAR',
+        'hosting': "VARCHAR NOT NULL DEFAULT 'fabnet'",
     }
     user_columns = {c['name'] for c in db.inspect(db.engine).get_columns('users')}
     with db.engine.begin() as conn:
@@ -36,6 +37,8 @@ def _upgrade_database():
             conn.execute(db.text('ALTER TABLE users ADD COLUMN admin_from_fabric BOOLEAN NOT NULL DEFAULT 0'))
         conn.execute(db.text("UPDATE services SET auth_mode = 'fabric_token' "
                              "WHERE auth_mode NOT IN ('fabric_token', 'link')"))
+        # Website links (from before services were asked where they run) are public
+        conn.execute(db.text("UPDATE services SET hosting = 'public' WHERE auth_mode = 'link'"))
         # One service per project. A table from before it was keyed by the service is
         # rebuilt (its rows are filled in again just below).
         claims = db.metadata.tables['service_project_claims']

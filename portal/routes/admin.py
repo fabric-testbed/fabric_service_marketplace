@@ -36,8 +36,8 @@ def admin_dashboard():
         'admin.html',
         users=users,
         services=services,
-        # Web services from before requests waiting for approval, and rejected ones
-        pending=[svc for svc in services if svc.auth_mode == 'link' and svc.status in ('pending', 'rejected')],
+        # Services waiting for their security review, and rejected ones
+        pending=[svc for svc in services if svc.status in ('pending', 'rejected')],
         requests=[svc for svc in services if svc.status == 'requested'],
         active=health.statuses(current_app._get_current_object(), services),
         recent_auth=recent_auth,
@@ -48,29 +48,33 @@ def admin_dashboard():
 @admin_bp.route('/admin/services/<service_name>/review', methods=['POST'])
 @admin_required
 def review_service(service_name):
-    """Approve or reject a website link that a project owner asked for."""
+    """Approve or reject a service after its security review."""
     service = Service.query.filter_by(name=service_name).first_or_404()
     data = request.json or {}
     decision = data.get('decision')
     if decision not in ('approve', 'reject'):
         return jsonify({"error": "Invalid decision"}), 400
-    if service.auth_mode != 'link':
-        return jsonify({"error": "Only website links are reviewed."}), 400
-    # The decision is about the web address the admin was shown. If the owner
-    # changed it in the meantime, the admin has to look again. Check and change
-    # are one database statement, so an edit arriving at the same moment cannot
-    # slip a different address in between them.
-    query = Service.query.filter_by(id=service.id, auth_mode='link')
+    if service.status not in ('pending', 'rejected'):
+        return jsonify({"error": "This service is not waiting for a security review. Reload the page."}), 409
+    # The decision is about where the service runs as the admin was shown it. If the
+    # owner changed it in the meantime, the admin has to look again. Check and change
+    # are one database statement, so an edit arriving at the same moment cannot slip
+    # a different address in between them.
+    query = Service.query.filter(Service.id == service.id,
+                                 Service.status.in_(('pending', 'rejected')))
     if decision == 'approve':
         # ...and for the security review ticket the admin was shown
-        query = query.filter_by(link_url=data.get('link_url') or '',
+        query = query.filter_by(hosting=data.get('hosting'), auth_mode=data.get('auth_mode'),
+                                link_url=data.get('link_url') or None,
+                                nodes_json=data.get('nodes_json') or None,
+                                canvas_json=data.get('canvas_json') or '[]',
                                 review_ticket=data.get('review_ticket') or None)
     new_status = 'active' if decision == 'approve' else 'rejected'
     changed = query.update({'status': new_status}, synchronize_session=False)
     db.session.commit()
     if not changed:
-        return jsonify({"error": "The web address or review ticket was changed after you opened "
-                                 "this page. Reload the page and check them again."}), 409
+        return jsonify({"error": "Where the service runs or its review ticket was changed after you "
+                                 "opened this page. Reload the page and check them again."}), 409
     return jsonify({"ok": True, "status": new_status})
 
 
@@ -143,18 +147,20 @@ def reject_request(service_name):
 @admin_bp.route('/admin/services/<service_name>/link_url', methods=['POST'])
 @admin_required
 def change_link_url(service_name):
-    """Change a web service's web address, after the change was reviewed on the help
-    desk (owners cannot change it themselves). Applies only if the address is still the
-    one the admin was shown."""
-    from routes.registration import _validate_link_url, _review_ticket
-    service = Service.query.filter_by(name=service_name, auth_mode='link').first_or_404()
+    """Change a public service's address after the change was reviewed on the help desk
+    (an owner who changes it is sent for review again; this keeps the service listed).
+    Applies only if the address is still the one the admin was shown."""
+    from routes.registration import _validate_public_address, _review_ticket
+    service = Service.query.filter_by(name=service_name, hosting='public').first_or_404()
     if service.status == 'requested':
         return jsonify({"error": "This is a request: add the service first."}), 400
     data = request.json or {}
     url = (data.get('link_url') or '').strip()
-    error = _validate_link_url(url)
+    error = _validate_public_address(url, api=service.auth_mode != 'link')
     if error:
         return jsonify({"field": "link_url", "error": error}), 400
+    if service.auth_mode != 'link':
+        url = url.rstrip('/')
     shown = data.get('current_link_url') or ''
     if url == shown:
         return jsonify({"field": "link_url", "error": "That is already its web address."}), 400

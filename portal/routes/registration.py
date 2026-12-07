@@ -12,7 +12,8 @@ import jira_client
 from access import author_page, author_api
 from sqlalchemy.exc import IntegrityError
 
-from models import Service, ServiceProjectClaim, User, SERVICE_AUTH_MODES, db
+import public_client
+from models import Service, ServiceProjectClaim, User, SERVICE_AUTH_MODES, SERVICE_HOSTINGS, db
 from template_generator import generate_flask_template
 
 registration_bp = Blueprint('registration', __name__)
@@ -124,7 +125,7 @@ def _set_project(service, access_project_ids):
         service.access_project_name = names[service.access_project_id]
 
 
-def _validate_nodes_and_widgets(nodes, widgets):
+def _validate_widgets(widgets):
     if not widgets:
         return "At least one widget is required."
     for w in widgets:
@@ -136,7 +137,10 @@ def _validate_nodes_and_widgets(nodes, widgets):
             return "/health is used by the app's health check; choose another endpoint."
         if w.get('method') not in ('GET', 'POST'):
             return "Widget method must be GET or POST."
+    return None
 
+
+def _validate_nodes(nodes):
     if not nodes or not isinstance(nodes, list) or not all(
         n.get('name') and n.get('ipv6') and n.get('port') for n in nodes
     ):
@@ -172,65 +176,129 @@ def _validate_link_url(url):
     return None
 
 
+def _validate_public_address(url, api):
+    """A public service's address: the web address users open, or (`api`) the base
+    address the portal calls with the user's token, which must be HTTPS. Its host is
+    a DNS name or a public IP address, never a FABnet or private one."""
+    url = (url or '').strip()
+    parsed = urlparse(url)
+    if api and parsed.scheme != 'https' and not (
+            parsed.scheme == 'http' and current_app.config['PUBLIC_SERVICE_ALLOW_PRIVATE']):
+        return ("Enter the address of your service's API, starting with https:// (the portal "
+                "sends users' FABRIC tokens to it), e.g. https://api.example.org:8443")
+    error = _validate_link_url(url)
+    if error:
+        return error
+    if parsed.username or parsed.password:
+        return "The address cannot contain a user name or password."
+    if api and (parsed.query or parsed.fragment):
+        return "Give the base address only, without ? or #: the endpoint goes in the widget."
+    try:
+        parsed.port
+    except ValueError:
+        return "The port in the address is not valid."
+    try:
+        ip = ipaddress.ip_address(parsed.hostname.strip('[]'))
+    except ValueError:
+        return None   # a DNS name: checked again on every call (public_client)
+    return public_client.address_problem(ip)
+
+
+def _input_mode(data):
+    """(hosting, auth_mode, error) from the form: where the service runs, and whether it
+    has a web interface of its own. Only a public one can be opened directly; on FABnet
+    (which browsers cannot reach) users call it through its page here."""
+    auth_mode = data.get('auth_mode')
+    if auth_mode is not None and auth_mode not in SERVICE_AUTH_MODES:
+        return None, None, "Unknown access mode."
+    hosting = data.get('hosting') or ('public' if auth_mode == 'link' else 'fabnet')
+    if hosting not in SERVICE_HOSTINGS:
+        return None, None, "Choose where the service runs: on FABRIC nodes or at a public address."
+    web_interface = data.get('web_interface')
+    if web_interface is None:
+        web_interface = auth_mode == 'link'
+    if hosting == 'public' and web_interface is True:
+        return hosting, 'link', None
+    return hosting, 'fabric_token', None
+
+
+def _location(service):
+    """Where a service runs, how it is reached and which endpoints the portal calls:
+    what its security review is about. Changing it sends the service for review again
+    (labels, help texts and fields of the widget do not)."""
+    if service.nodes_json:
+        nodes = json.loads(service.nodes_json)
+    elif service.node_ipv6 and service.node_port:   # registered before services had several nodes
+        nodes = [{'ipv6': service.node_ipv6, 'port': service.node_port}]
+    else:
+        nodes = []
+    widgets = json.loads(service.canvas_json) if service.canvas_json else []
+    return (service.hosting, service.auth_mode, service.link_url or None,
+            tuple(sorted((str(n['ipv6']), int(n['port'])) for n in nodes)),
+            tuple(sorted((str(w.get('method')), str(w.get('endpoint'))) for w in widgets)))
+
+
 def _apply_service_input(service, data):
-    """Validate the form for the chosen auth mode and copy it onto `service`. Returns an error or None."""
-    auth_mode = data.get('auth_mode', 'fabric_token')
-    if auth_mode not in SERVICE_AUTH_MODES:
-        return "Unknown access mode."
+    """Validate the form and copy it onto `service`. Returns (error, needs_review):
+    a new service, a rejected one, and one whose location changed are sent for
+    security review (status 'pending'; the caller files it)."""
+    hosting, auth_mode, error = _input_mode(data)
+    if error:
+        return error, False
+    if service.status == 'requested':
+        return "This web service request is waiting for its security review; an admin adds its details.", False
     # The name people see; the short name (service.name) is the one in the address
     title = data.get('title') or ''
     if not isinstance(title, str) or len(title.strip()) > MAX_TITLE_LENGTH:
-        return f"The service name can be at most {MAX_TITLE_LENGTH} characters."
+        return f"The service name can be at most {MAX_TITLE_LENGTH} characters.", False
     details = data.get('details') or ''
     if not isinstance(details, str) or len(details) > MAX_DETAILS_LENGTH:
-        return f"The text about the service can be at most {MAX_DETAILS_LENGTH} characters."
+        return f"The text about the service can be at most {MAX_DETAILS_LENGTH} characters.", False
     title = title.strip()
+    before = _location(service) if service.id is not None else None
+
+    access_project_ids = data.get('access_project_ids') or []
+    widgets = data.get('widgets') or []
+    nodes = data.get('nodes') or []
+    url = (data.get('link_url') or '').strip()
     if auth_mode == 'link':
-        # Web services are asked for with request_web_service and added by an admin
-        # from the security review. Their owner then edits the descriptive fields;
-        # the web address is changed only on request, through the help desk.
-        if service.id is None or service.auth_mode != 'link':
-            return ("A web service is requested, not registered: choose Web Service and "
-                    "click Request web service.")
-        if service.status == 'requested':
-            return "This web service is waiting for its security review; an admin adds its details."
-        url = data.get('link_url')
-        if url is not None and url.strip() != (service.link_url or ''):
-            return ("The web address cannot be changed here: use Request address change to ask "
-                    "for it on the FABRIC help desk.")
-        access_project_ids = data.get('access_project_ids') or []
-        error = _validate_projects(access_project_ids, service)
-        if error:
-            return error
-        _set_project(service, access_project_ids)
-    else:
-        nodes = data.get('nodes', [])
-        widgets = data.get('widgets', [])
-        access_project_ids = data.get('access_project_ids', [])
         error = (_validate_projects(access_project_ids, service)
-                 or _validate_nodes_and_widgets(nodes, widgets))
-        if error:
-            return error
-        # First node / project also go in the legacy single-value columns
+                 or _validate_public_address(url, api=False))
+    elif hosting == 'public':
+        error = (_validate_projects(access_project_ids, service)
+                 or _validate_public_address(url, api=True) or _validate_widgets(widgets))
+    else:
+        error = (_validate_projects(access_project_ids, service)
+                 or _validate_widgets(widgets) or _validate_nodes(nodes))
+    if error:
+        return error, False
+
+    _set_project(service, access_project_ids)
+    if hosting == 'fabnet':
+        # First node also goes in the legacy single-value columns
         service.link_url = None
-        service.review_ticket = None
-        _set_project(service, access_project_ids)
         service.node_ipv6 = nodes[0]['ipv6']
         service.node_port = int(nodes[0]['port'])
         service.nodes_json = json.dumps(nodes)
-        service.canvas_json = json.dumps(widgets)
-        # Apps on FABRIC nodes need no approval; a retired one stays retired (only an
-        # admin restores it)
-        if service.status != 'retired':
-            service.status = 'active'
-
+    else:
+        service.link_url = url.rstrip('/') if auth_mode == 'fabric_token' else url
+        service.node_ipv6 = service.node_port = service.nodes_json = None
+    service.canvas_json = json.dumps(widgets if auth_mode == 'fabric_token' else [])
+    service.hosting = hosting
     service.auth_mode = auth_mode
     service.title = title or None
     service.allow_owner_email = data.get('allow_owner_email') is True
     service.description = data.get('description', '')
     service.details = details.strip() or None
     service.icon_color = data.get('icon_color', '#3B82F6')
-    return None
+
+    # A retired one stays retired (only an admin restores it; update_service refuses it)
+    needs_review = service.status != 'retired' and (
+        before is None or service.status == 'rejected' or _location(service) != before)
+    if needs_review:
+        service.status = 'pending'
+        service.review_ticket = None
+    return None, needs_review
 
 
 RETIRED = "This service was retired by an admin and cannot be changed. Ask an admin to restore it."
@@ -249,9 +317,23 @@ def _commit_service():
         return False
 
 
+def _where(service):
+    """Where a service runs, for its security review."""
+    if service.hosting == 'fabnet':
+        nodes = json.loads(service.nodes_json) if service.nodes_json else []
+        return ["Where it runs: FABRIC nodes over FABnet (reached through the Marketplace gateway)"] + [
+            f"  Node {n['name']}: {n['ipv6']} port {n['port']}" for n in nodes]
+    if service.auth_mode == 'link':
+        return ["Where it runs: a public address, with its own web interface (users open it directly)",
+                f"  Web address: {service.link_url}"]
+    return ["Where it runs: a public address, without a web interface (the portal calls its API directly)",
+            f"  API address: {service.link_url}"]
+
+
 def _review_text(service):
-    """(summary, description) of the security review a web service needs now: for a
-    request, or for a change of web address. None if it needs none."""
+    """(summary, description) of the security review a service needs now: a service
+    waiting for approval, or (from before the details were part of registering) a web
+    service request. None if it needs none."""
     base = request.host_url.rstrip('/')
     project = f"{service.access_project_name or 'service project'} ({service.access_project_id})"
     owner = service.owner
@@ -267,13 +349,19 @@ def _review_text(service):
                     "Please give the service's name, web address and a short description.",
                     f"Admins add it to the Marketplace once reviewed: {base}/admin",
                 ]))
-    if service.status == 'pending' and service.auth_mode == 'link':
+    if service.status == 'pending':
+        widgets = json.loads(service.canvas_json) if service.canvas_json else []
         return (f"Security review: {service.display_name}",
                 "\n".join([
-                    f"Service: {service.display_name}",
-                    f"Web address: {service.link_url}",
+                    "Security review of a service on the FABRIC Service Marketplace.",
+                    f"Service: {service.display_name} ({service.name})",
+                    f"Description: {service.description or '-'}",
                     f"Service project: {project}",
+                    f"Requested by: {requester}",
+                    *_where(service),
+                    *[f"  Endpoint: {w.get('method')} {w.get('endpoint')}" for w in widgets],
                     f"Marketplace page: {base}/available_services/{service.name}",
+                    f"Admins approve it once reviewed: {base}/admin",
                 ]))
     return None
 
@@ -290,76 +378,15 @@ def _file_review(service):
 
 
 def review_form_url(service):
-    """The help desk's security review form for the review a web service needs now
-    (a request, or a change of web address), with what the portal knows in its
-    address for pre-filling. None when it needs none or the portal files reviews."""
+    """The help desk's security review form for the review a service needs now, with
+    what the portal knows in its address for pre-filling. None when it needs none or
+    the portal files reviews itself."""
     form = current_app.config['WEB_SERVICE_REVIEW_URL']
-    text = _review_text(service) if form and service.auth_mode == 'link' else None
+    text = _review_text(service) if form else None
     if not text or jira_client.enabled():
         return None
     query = urlencode({"summary": text[0], "description": text[1]})
     return f"{form}{'&' if '?' in form else '?'}{query}"
-
-
-def address_change_form_url(service):
-    """The help desk's security review form for moving a web service to a new web
-    address. Owners cannot change the address in the portal: the change is asked for
-    and reviewed on the help desk, and the address changed once approved."""
-    form = current_app.config['WEB_SERVICE_REVIEW_URL']
-    if not form or service.auth_mode != 'link':
-        return None
-    base = request.host_url.rstrip('/')
-    owner = service.owner
-    description = "\n".join([
-        f"Change of web address of the Web Service {service.display_name} on the FABRIC Service Marketplace.",
-        f"Current address: {service.link_url}",
-        "New address: (please give it here)",
-        f"Service project: {service.access_project_name or ''} ({service.access_project_id})",
-        f"Requested by: {owner.username if owner else '-'} <{(owner.email if owner else '') or 'no email'}>",
-        f"Marketplace page: {base}/available_services/{service.name}",
-    ])
-    query = urlencode({"summary": f"Web address change: {service.display_name}", "description": description})
-    return f"{form}{'&' if '?' in form else '?'}{query}"
-
-
-def _request_name():
-    """The address of a web service request until an admin gives it its own."""
-    while True:
-        name = f"web-request-{secrets.token_hex(4)}"
-        if not Service.query.filter_by(name=name).first():
-            return name
-
-
-@registration_bp.route('/api/request_web_service', methods=['POST'])
-@author_api
-def request_web_service():
-    """
-    Ask for a web service under a service project: one click. Saves the request
-    (which takes the project) and returns the security review form to open, or
-    files the review when the portal has a help desk account. The name, web address
-    and description go in the review; an admin adds them (admin.complete_request).
-    """
-    data = request.json or {}
-    service = Service(name=_request_name(), owner_id=session['portal_user']['id'],
-                      auth_mode='link', status='requested', canvas_json='[]', description='')
-    access_project_ids = data.get('access_project_ids') or []
-    error = _validate_projects(access_project_ids, service)
-    if error:
-        return jsonify({"error": error}), 400
-    _set_project(service, access_project_ids)
-    service.title = f"Web service request ({service.access_project_name or 'service project'})"
-    service.owner = User.query.get(service.owner_id)
-    ticket, error = _file_review(service)
-    if error:
-        db.session.rollback()   # setting the owner may have added it to the session
-        return jsonify({"error": error}), 502
-    service.review_ticket = ticket
-    db.session.add(service)
-    if not _commit_service():
-        return jsonify({"error": PROJECT_TAKEN}), 409
-    return jsonify({"name": service.name, "status": service.status, "review_ticket": ticket,
-                    "review_form_url": review_form_url(service),
-                    "url": url_for('registration.register_success', service_name=service.name)}), 201
 
 
 @registration_bp.app_context_processor
@@ -369,11 +396,11 @@ def _review_form_helper():
 
 
 def _template_for(service):
-    """The Flask app the author runs on their nodes, or None for website links."""
+    """The Flask app the author runs, or None for a service with its own web interface."""
     if service.auth_mode == 'link':
         return None
     nodes = json.loads(service.nodes_json) if service.nodes_json else []
-    port = nodes[0]['port'] if nodes else service.node_port
+    port = nodes[0]['port'] if nodes else (service.node_port or 8080)
     projects = (json.loads(service.access_project_ids_json)
                 if service.access_project_ids_json else [service.access_project_id])
     return generate_flask_template(json.loads(service.canvas_json), port,
@@ -415,19 +442,36 @@ def register_service():
         name=service_name,
         owner_id=session['portal_user']['id'],
     )
-    error = _apply_service_input(service, data)
+    error, _ = _apply_service_input(service, data)
     if error:
         return jsonify({"error": error}), 400
+    error = _send_for_review(service)
+    if error:
+        return jsonify({"error": error}), 502
     db.session.add(service)
     if not _commit_service():
         return jsonify({"error": PROJECT_TAKEN}), 409
 
     return jsonify({
         "status": service.status,
-        "message": "Service registered successfully.",
+        "message": "Service sent for security review.",
+        "review_ticket": service.review_ticket,
+        "review_form_url": review_form_url(service),
         "url": f"/available_services/{service_name}",
         "flask_template": _template_for(service)
     }), 201
+
+
+def _send_for_review(service):
+    """File the security review of a service that needs one (with a help desk account).
+    Returns an error, or None."""
+    service.owner = service.owner or User.query.get(service.owner_id)
+    ticket, error = _file_review(service)
+    if error:
+        db.session.rollback()   # setting the owner may have added it to the session
+        return error
+    service.review_ticket = ticket
+    return None
 
 
 @registration_bp.route('/api/preview_template', methods=['POST'])
@@ -435,7 +479,7 @@ def register_service():
 def preview_template():
     """Generate a Flask template preview without saving anything."""
     data = request.json or {}
-    if data.get('auth_mode', 'fabric_token') != 'fabric_token':
+    if _input_mode(data)[1] != 'fabric_token':
         return jsonify({"template": None}), 200
     try:
         port = int(data.get('port', 8080))
@@ -471,6 +515,7 @@ def edit_service_page(service_name):
         'details': service.details or '',
         'icon_color': service.icon_color or '#3B82F6',
         'auth_mode': service.auth_mode,
+        'hosting': service.hosting,
         'link_url': service.link_url or '',
         'status': service.status,
         'review_ticket': service.review_ticket or '',
@@ -481,7 +526,6 @@ def edit_service_page(service_name):
     return render_template('register_service.html',
                            edit_mode=True,
                            service_data=service_data,
-                           address_change_form_url=address_change_form_url(service),
                            used_projects=_used_projects(service))
 
 
@@ -514,14 +558,20 @@ def update_service():
         db.session.rollback()
         return jsonify({"error": RETIRED}), 403
 
-    error = _apply_service_input(service, data)
+    error, needs_review = _apply_service_input(service, data)
     if error:
         db.session.rollback()
         return jsonify({"error": error}), 400
+    if needs_review:
+        error = _send_for_review(service)
+        if error:
+            return jsonify({"error": error}), 502
     if not _commit_service():
         return jsonify({"error": PROJECT_TAKEN}), 409
 
-    return jsonify({"message": "Service updated.", "status": service.status,
+    return jsonify({"message": "Service sent for security review." if needs_review else "Service updated.",
+                    "status": service.status, "review_needed": needs_review,
+                    "review_ticket": service.review_ticket,
                     "url": f"/available_services/{service_name}"}), 200
 
 

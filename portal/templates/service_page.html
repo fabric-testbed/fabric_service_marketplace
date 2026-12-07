@@ -15,11 +15,12 @@
         {% endif %}
         {% if service.status == 'pending' %}
         <div class="alert alert-warning py-2 small">
-            Waiting for an admin's approval. Only its owner and admins can see this page; it is not listed yet.
+            Waiting for its security review{% if service.review_ticket %} (<strong>{{ service.review_ticket }}</strong>){% endif %}. Only its owner and admins can see this page; it is listed, and
+            can be used, once an admin approves it.
         </div>
         {% elif service.status == 'rejected' %}
         <div class="alert alert-danger py-2 small">
-            An admin did not approve this service's web address. Its owner can change it to ask again.
+            An admin did not approve this service. Its owner can edit it to ask again.
         </div>
         {% elif service.status == 'retired' %}
         <div class="alert alert-secondary py-2 small">

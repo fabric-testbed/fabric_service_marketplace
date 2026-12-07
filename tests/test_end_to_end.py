@@ -1,14 +1,16 @@
 """
-End-to-end test of the split architecture on one machine:
+End-to-end test of the unified service-registration architecture on one machine:
 
     portal (in-process)  ->  gateway (subprocess, 127.0.0.1)
-                         ->  service node app (subprocess, [::1])
+                         ->  FABnet service app (subprocess, [::1])
+    portal (in-process)  ->  public API app (subprocess, 127.0.0.1)
 
 Users log in with tokens from a stand-in for FABRIC's user service
 (fabric_uis_standin.py), which the portal and the node apps check tokens against.
 
-Covers both kinds of service: an app on the author's nodes that checks the
-user's FABRIC token (fabric_token), and a website link (link, admins only).
+Covers services on FABnet and at public addresses, with or without their own
+web interface. Every registration starts pending a security review; an admin
+approves the exact location payload before the service is listed or callable.
 
 Run from the repo root:  python -m pytest tests -v
 """
@@ -28,6 +30,8 @@ import fabric_uis_standin
 from fabric_uis_standin import make_token
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORTAL_DIR = os.path.join(ROOT, 'portal')
+sys.path.insert(0, PORTAL_DIR)
 SECRET = 'test-shared-secret'
 from fabric_uis_standin import AUTHOR_RESEARCH_PROJECT, CONSUMER_PROJECT  # noqa: E402
 
@@ -109,7 +113,6 @@ def portal(gateway, fabric_uis, tmp_path_factory):
         PORTAL_SECURE_COOKIES='false',
         PORTAL_HEALTH_CHECK_SECONDS='0',
     )
-    sys.path.insert(0, os.path.join(ROOT, 'portal'))
     from app import app
     app.config['WTF_CSRF_ENABLED'] = False
     return app
@@ -144,6 +147,7 @@ def service(portal, node):
         ],
     })
     assert resp.status_code == 201, resp.json
+    approve(portal, 'echo-svc')
 
     proc = subprocess.Popen(
         [sys.executable, os.path.join(ROOT, 'tests', 'fake_service_node.py'), str(node['port'])],
@@ -426,6 +430,16 @@ def _start_node_app(script, port, log_file=None, **extra_env):
     return proc
 
 
+def _start_public_node_app(port):
+    """Start the echo service on IPv4 for direct public-client tests."""
+    proc = subprocess.Popen(
+        [sys.executable, '-m', 'flask', '--app', os.path.join(ROOT, 'tests', 'fake_service_node.py'),
+         'run', '--host', '127.0.0.1', '--port', str(port)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _wait_for(f'http://127.0.0.1:{port}/health')
+    return proc
+
+
 def _register(portal, name, method, port, endpoint='/api/service_config'):
     """Register a one-widget service as the author. Returns the generated app."""
     client = portal.test_client()
@@ -438,6 +452,7 @@ def _register(portal, name, method, port, endpoint='/api/service_config'):
                      'input_fields': [{'name': 'target', 'label': 'Target'}]}],
     })
     assert resp.status_code == 201, resp.json
+    approve(portal, name)
     return resp.json['flask_template']
 
 
@@ -606,7 +621,7 @@ def test_example_app_health_and_token_off(fabric_uis):
         proc.terminate()
 
 
-# ── Website link (asked for by a project owner and approved by an admin, or added by an admin) ──
+# ── Security review and public web interfaces ──
 
 @contextlib.contextmanager
 def as_admin(portal, client, user_name):
@@ -625,161 +640,263 @@ def as_admin(portal, client, user_name):
             db.session.commit()
 
 
-def approve_link(admin_client, name, url, ticket='SR-1'):
-    """As an admin: approve a web service from before requests ('pending'), as on the Admin page."""
+def _review_payload(portal, name, decision='approve'):
+    """The exact location payload an admin was shown for an optimistic review."""
+    from models import Service
+    with portal.app_context():
+        service = Service.query.filter_by(name=name).one()
+        return {'decision': decision, 'hosting': service.hosting, 'auth_mode': service.auth_mode,
+                'link_url': service.link_url or '', 'nodes_json': service.nodes_json or '',
+                'canvas_json': service.canvas_json or '[]',
+                'review_ticket': service.review_ticket or ''}
+
+
+def _saved_widgets(portal, name):
+    from models import Service
+    with portal.app_context():
+        return json.loads(Service.query.filter_by(name=name).one().canvas_json)
+
+
+def approve_as(portal, admin_client, name):
     resp = admin_client.post(f'/admin/services/{name}/review',
-                             json={'decision': 'approve', 'link_url': url, 'review_ticket': ticket})
+                             json=_review_payload(portal, name))
     assert resp.status_code == 200, resp.json
+    return resp
 
 
-def request_web_service(client, project=CONSUMER_PROJECT):
-    """As a project owner: ask for a web service (one click on the form)."""
-    resp = client.post('/api/request_web_service', json={'access_project_ids': [project]})
-    assert resp.status_code == 201, resp.json
-    return resp.json
+def approve(portal, name):
+    """Approve a pending service through the real admin review endpoint."""
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        approve_as(portal, admin, name)
 
 
 def add_web_service(portal, name, url, owner='TestAuthor', project=CONSUMER_PROJECT, **details):
-    """The whole flow: the owner requests a web service, an admin adds it from the
-    review. Returns the owner's logged-in client."""
+    """Register and approve a public service with its own web interface."""
     owner_client = portal.test_client()
     login(owner_client, owner)
-    asked = request_web_service(owner_client, project)
-    admin = portal.test_client()
-    with as_admin(portal, admin, 'TestOutsider'):
-        resp = admin.post(f"/admin/web_requests/{asked['name']}/complete",
-                          json=dict({'service_name': name, 'title': name, 'link_url': url}, **details))
-        assert resp.status_code == 200, resp.json
+    body = {'service_name': name, 'title': details.pop('title', name),
+            'description': details.pop('description', ''),
+            'details': details.pop('details', ''), 'hosting': 'public',
+            'web_interface': True, 'link_url': url, 'access_project_ids': [project]}
+    body.update(details)
+    resp = owner_client.post('/api/register_service', json=body)
+    assert resp.status_code == 201, resp.json
+    approve(portal, name)
     return owner_client
 
 
-def test_web_service_is_requested_and_added_by_an_admin(portal, service):
+def _legacy_web_request(portal, name, owner='TestAuthor', project=CONSUMER_PROJECT):
+    """Create a pre-unification requested row for the two retained legacy routes."""
+    from models import Service, User, db
+    client = portal.test_client()
+    login(client, owner)
+    with portal.app_context():
+        user = User.query.filter_by(fabric_uuid=USER_IDS[owner]).one()
+        db.session.add(Service(name=name, owner_id=user.id, hosting='public', auth_mode='link',
+                               status='requested', access_project_id=project,
+                               access_project_ids_json=json.dumps([project]), canvas_json='[]'))
+        db.session.commit()
+    return client
+
+
+def test_public_web_interface_is_registered_pending_then_approved(portal, service):
     from urllib.parse import parse_qs, urlparse
     from models import Service
     owner = portal.test_client()
     login(owner, 'TestAuthor')
 
-    # The form: choosing Web Service needs only the project and one click
     page = owner.get('/register_service').get_data(as_text=True)
-    assert 'id="review-form-note"' in page and 'id="svc-link-url"' not in page
-    # A web service cannot be registered directly any more
+    assert '2. Where does it run?' in page and 'name="hosting"' in page
+    assert 'name="web-interface"' in page and 'Submit for review' in page
     resp = owner.post('/api/register_service', json={
-        'service_name': 'direct-link', 'auth_mode': 'link', 'link_url': 'https://example.org/direct',
+        'service_name': 'direct-link', 'hosting': 'public', 'web_interface': True,
+        'link_url': 'https://example.org/direct',
         'access_project_ids': [CONSUMER_PROJECT]})
-    assert resp.status_code == 400 and 'requested' in resp.json['error']
-    # A request needs a service project the requester owns
-    assert owner.post('/api/request_web_service', json={'access_project_ids': []}).status_code == 400
-    member = portal.test_client()
-    login(member, 'TestMemberAuthor')
-    assert member.post('/api/request_web_service', json={'access_project_ids': [CONSUMER_PROJECT]}).status_code == 403
-
-    # One click: the request is saved and the review form opens, with the project filled in
-    asked = request_web_service(owner)
-    name = asked['name']
-    assert asked['status'] == 'requested' and asked['review_ticket'] is None
-    form = asked['review_form_url']
+    assert resp.status_code == 201 and resp.json['status'] == 'pending'
+    form = resp.json['review_form_url']
     assert form.startswith(portal.config['WEB_SERVICE_REVIEW_URL'] + '?')
     query = parse_qs(urlparse(form).query)
-    assert query['summary'] == ['Web service request: Service - Echo']
-    assert name in query['description'][0] and 'author@example.org' in query['description'][0]
-    page = owner.get(asked['url']).get_data(as_text=True)
-    assert 'Web service requested' in page and 'open the security review form' in page
-    mine = owner.get('/my_services').get_data(as_text=True)
-    assert 'Requested' in mine and 'Security review form' in mine and 'Withdraw' in mine
+    assert query['summary'] == ['Security review: direct-link']
+    assert 'https://example.org/direct' in query['description'][0]
 
-    # Not listed, its page hidden from others, and nothing for its owner to edit yet
     consumer = portal.test_client()
     login(consumer, 'TestConsumer')
-    assert name not in consumer.get('/available_services').get_data(as_text=True)
-    assert consumer.get(f'/available_services/{name}').status_code == 404
-    resp = owner.post('/api/update_service', json={'service_name': name, 'auth_mode': 'link',
-                                                   'access_project_ids': [CONSUMER_PROJECT]})
-    assert resp.status_code == 400
-
-    # Only admins add it, with the details from the review
-    details = {'service_name': 'asked-link', 'title': 'Asked Link', 'link_url': 'https://example.org/asked',
-               'description': 'A web service', 'review_ticket': 'https://x.atlassian.net/browse/abc-42'}
-    assert owner.post(f'/admin/web_requests/{name}/complete', json=details).status_code == 403
+    assert 'direct-link' not in consumer.get('/available_services').get_data(as_text=True)
+    assert consumer.get('/available_services/direct-link').status_code == 404
     admin = portal.test_client()
     with as_admin(portal, admin, 'TestOutsider'):
-        page = admin.get('/admin').get_data(as_text=True)
-        assert 'Web service requests' in page and name in page
-        for bad in ({'service_name': 'Bad Name'}, {'link_url': 'javascript:alert(1)'}, {'title': ''},
-                    {'service_name': 'admin'}):
-            resp = admin.post(f'/admin/web_requests/{name}/complete', json=dict(details, **bad))
-            assert resp.status_code == 400, (bad, resp.json)
-        resp = admin.post(f'/admin/web_requests/{name}/complete', json=dict(details, service_name='echo-svc'))
-        assert resp.status_code == 409
-        resp = admin.post(f'/admin/web_requests/{name}/complete', json=details)
-        assert resp.status_code == 200, resp.json
-        # Done once: it is no longer a request
-        assert admin.post(f'/admin/web_requests/{name}/complete', json=details).status_code == 404
-        assert name not in admin.get('/admin').get_data(as_text=True)   # no longer among the requests
-
-    # Listed at once, owned by the requester; members get the link, others how to ask
+        assert 'direct-link' in admin.get('/admin').get_data(as_text=True)
+        approve_as(portal, admin, 'direct-link')
     with portal.app_context():
-        svc = Service.query.filter_by(name='asked-link').one()
-        assert (svc.status, svc.owner.username, svc.review_ticket) == ('active', 'TestAuthor', 'ABC-42')
-    assert b'href="https://example.org/asked"' in consumer.get('/available_services/asked-link').data
-    outsider = portal.test_client()
-    login(outsider, 'TestOutsider')
-    page = outsider.get('/available_services/asked-link')
-    assert page.status_code == 200 and b'href="https://example.org/asked"' not in page.data
-    assert b'Request access' in page.data
-
-    # The owner edits the details freely; the web address does not change by editing
-    body = {'service_name': 'asked-link', 'title': 'Asked Link', 'auth_mode': 'link',
-            'link_url': 'https://example.org/asked', 'access_project_ids': [CONSUMER_PROJECT]}
-    resp = owner.post('/api/update_service', json=dict(body, description='new words'))
-    assert resp.status_code == 200 and resp.json['status'] == 'active'
-    resp = owner.post('/api/update_service', json=dict(body, link_url='https://elsewhere.example.org'))
-    assert resp.status_code == 400 and 'Request address change' in resp.json['error']
-    page = owner.get('/edit_service/asked-link').get_data(as_text=True)
-    assert 'id="address-change-btn"' in page and 'readonly' in page
-    assert b'href="https://example.org/asked"' in consumer.get('/available_services/asked-link').data
+        svc = Service.query.filter_by(name='direct-link').one()
+        assert (svc.status, svc.hosting, svc.auth_mode) == ('active', 'public', 'link')
+    assert b'href="https://example.org/direct"' in consumer.get('/available_services/direct-link').data
 
 
-def test_web_service_request_can_be_rejected_or_withdrawn(portal):
+def test_legacy_web_request_can_be_completed_or_rejected(portal, service):
     from models import Service
+    owner = _legacy_web_request(portal, 'legacy-complete')
+    _legacy_web_request(portal, 'legacy-reject')
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        details = {'service_name': 'legacy-added', 'title': 'Legacy Added',
+                   'link_url': 'https://example.org/legacy'}
+        assert admin.post('/admin/web_requests/legacy-complete/complete', json=details).status_code == 200
+        assert admin.post('/admin/web_requests/legacy-reject/reject').json == {'ok': True}
+    assert owner.post('/admin/web_requests/legacy-added/reject').status_code == 403
+    with portal.app_context():
+        assert Service.query.filter_by(name='legacy-added').one().status == 'active'
+        assert Service.query.filter_by(name='legacy-reject').first() is None
+
+
+def test_every_registration_waits_for_approval_before_listing_or_use(portal, service, node):
     owner = portal.test_client()
     login(owner, 'TestAuthor')
-    rejected = request_web_service(owner)['name']
-    withdrawn = request_web_service(owner)['name']
+    fabnet = {
+        'service_name': 'pending-fabnet', 'hosting': 'fabnet',
+        'access_project_ids': [CONSUMER_PROJECT],
+        'nodes': [{'name': 'n', 'ipv6': '::1', 'port': node['port']}],
+        'widgets': [{'id': 'w1', 'type': 'button', 'label': 'Echo',
+                     'endpoint': '/api/echo', 'method': 'GET'}],
+    }
+    resp = owner.post('/api/register_service', json=fabnet)
+    assert resp.status_code == 201 and resp.json['status'] == 'pending'
+    assert b'pending-fabnet' not in portal.test_client().get('/available_services').data
+    assert owner.get('/available_services/pending-fabnet').status_code == 200
+    denied = owner.get('/available_services/pending-fabnet/proxy/w1')
+    assert denied.status_code == 403 and b'approved its security review' in denied.data
+    approve(portal, 'pending-fabnet')
+    consumer = portal.test_client()
+    login(consumer, 'TestConsumer')
+    consumer.get('/available_services/pending-fabnet')
+    assert consumer.get('/available_services/pending-fabnet/proxy/w1').status_code == 200
+
+    public_port = _free_port()
+    proc = _start_public_node_app(public_port)
+    try:
+        public = {
+            'service_name': 'pending-public-api', 'hosting': 'public', 'web_interface': False,
+            'link_url': f'http://127.0.0.1:{public_port}',
+            'access_project_ids': [CONSUMER_PROJECT],
+            'widgets': [{'id': 'w1', 'type': 'button', 'label': 'Echo',
+                         'endpoint': '/api/echo', 'method': 'GET'}],
+        }
+        with portal_config(portal, PUBLIC_SERVICE_ALLOW_PRIVATE=True):
+            resp = owner.post('/api/register_service', json=public)
+            assert resp.status_code == 201 and resp.json['status'] == 'pending'
+            assert b'pending-public-api' not in portal.test_client().get('/available_services').data
+            assert owner.get('/available_services/pending-public-api').status_code == 200
+            assert owner.get('/available_services/pending-public-api/proxy/w1').status_code == 403
+            approve(portal, 'pending-public-api')
+            consumer.get('/available_services/pending-public-api')
+            assert consumer.get('/available_services/pending-public-api/proxy/w1').status_code == 200
+    finally:
+        proc.terminate()
+
+
+def test_public_api_end_to_end_and_address_validation(portal, service):
+    import health
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    widget = [{'id': 'w1', 'type': 'form', 'label': 'Echo', 'endpoint': '/api/echo',
+               'method': 'GET', 'input_fields': [{'name': 'hello', 'label': 'Hello'}]}]
+    base = {'hosting': 'public', 'web_interface': False,
+            'access_project_ids': [CONSUMER_PROJECT], 'widgets': widget}
+
+    for name, address in (('public-http-off', 'http://example.org'),
+                          ('public-loopback-off', 'https://127.0.0.1:8443')):
+        resp = owner.post('/api/register_service', json=dict(base, service_name=name, link_url=address))
+        assert resp.status_code == 400, (address, resp.json)
+
+    port = _free_port()
+    proc = _start_public_node_app(port)
+    try:
+        with portal_config(portal, PUBLIC_SERVICE_ALLOW_PRIVATE=True):
+            resp = owner.post('/api/register_service', json=dict(
+                base, service_name='public-api-e2e', link_url=f'http://127.0.0.1:{port}/'))
+            assert resp.status_code == 201, resp.json
+            approve(portal, 'public-api-e2e')
+            assert b'Public API' in owner.get('/my_services').data
+            consumer = portal.test_client()
+            login(consumer, 'TestConsumer')
+            consumer.get('/available_services/public-api-e2e')
+            echoed = consumer.get('/available_services/public-api-e2e/proxy/w1?hello=world')
+            assert echoed.status_code == 200 and echoed.json['args'] == {'hello': 'world'}
+            assert echoed.json['user_name'] == 'TestConsumer'
+            health.forget()
+            page = consumer.get('/available_services/public-api-e2e').data
+            assert ACTIVE in page and b'>Active</span>' in page
+    finally:
+        proc.terminate()
+        health.forget()
+
+
+def test_fabnet_address_cannot_be_a_public_link(portal):
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    resp = owner.post('/api/register_service', json={
+        'service_name': 'fabnet-public-link', 'hosting': 'public', 'web_interface': True,
+        'link_url': 'http://[::1]:8080', 'access_project_ids': [CONSUMER_PROJECT]})
+    assert resp.status_code == 400 and 'address' in resp.json['error']
+
+
+def test_editing_active_service_reviews_only_location_changes(portal, service, node):
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    body = {
+        'service_name': 'edit-review', 'hosting': 'fabnet',
+        'access_project_ids': [CONSUMER_PROJECT], 'description': 'before',
+        'nodes': [{'name': 'n', 'ipv6': '::1', 'port': node['port']}],
+        'widgets': [{'id': 'w1', 'type': 'button', 'label': 'Echo',
+                     'endpoint': '/api/echo', 'method': 'GET'}],
+    }
+    assert owner.post('/api/register_service', json=body).status_code == 201
+    approve(portal, 'edit-review')
+    resp = owner.post('/api/update_service', json=dict(body, description='after'))
+    assert resp.status_code == 200 and resp.json['status'] == 'active'
+    assert resp.json['review_needed'] is False
+    changed = dict(body, description='after')
+    changed['nodes'] = [{'name': 'n', 'ipv6': '::1', 'port': node['port'] + 1}]
+    resp = owner.post('/api/update_service', json=changed)
+    assert resp.status_code == 200 and resp.json['status'] == 'pending'
+    assert resp.json['review_needed'] is True
+
+
+def test_approve_rejects_stale_nodes_json(portal, service, node):
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    body = {
+        'service_name': 'stale-nodes', 'access_project_ids': [CONSUMER_PROJECT],
+        'nodes': [{'name': 'n', 'ipv6': '::1', 'port': node['port']}],
+        'widgets': [{'id': 'w1', 'type': 'button', 'label': 'Echo',
+                     'endpoint': '/api/echo', 'method': 'GET'}],
+    }
+    assert owner.post('/api/register_service', json=body).status_code == 201
     admin = portal.test_client()
     with as_admin(portal, admin, 'TestOutsider'):
-        assert admin.post(f'/admin/web_requests/{rejected}/reject').json == {'ok': True}
-    assert owner.post(f'/admin/web_requests/{withdrawn}/reject').status_code == 403
-    assert owner.delete(f'/api/services/{withdrawn}').status_code == 200
-    with portal.app_context():
-        assert Service.query.filter(Service.name.in_([rejected, withdrawn])).count() == 0
-    assert rejected not in owner.get('/my_services').get_data(as_text=True)
+        stale = _review_payload(portal, 'stale-nodes')
+        stale['nodes_json'] = json.dumps([{'name': 'n', 'ipv6': '::1', 'port': node['port'] + 1}])
+        assert admin.post('/admin/services/stale-nodes/review', json=stale).status_code == 409
+        approve_as(portal, admin, 'stale-nodes')
 
 
-def test_web_address_cannot_be_changed_in_the_portal(portal, service):
-    """Owners edit everything but the web address; Request address change only opens
-    the help desk's review form, with the service and its current address filled in."""
-    from urllib.parse import parse_qs, urlparse
+def test_owner_changes_web_address_and_service_returns_to_review(portal, service):
     owner = add_web_service(portal, 'fixed-link', 'https://example.org/fixed', title='Fixed Link')
-    body = {'service_name': 'fixed-link', 'title': 'Fixed Link', 'auth_mode': 'link',
+    body = {'service_name': 'fixed-link', 'title': 'Fixed Link', 'hosting': 'public',
+            'web_interface': True,
             'link_url': 'https://example.org/fixed', 'access_project_ids': [CONSUMER_PROJECT]}
     resp = owner.post('/api/update_service', json=dict(body, description='new words', title='Renamed'))
-    assert resp.status_code == 200 and resp.json['status'] == 'active'
+    assert resp.status_code == 200 and not resp.json['review_needed'] and resp.json['status'] == 'active'
     resp = owner.post('/api/update_service', json=dict(body, link_url='https://example.org/elsewhere'))
-    assert resp.status_code == 400 and 'Request address change' in resp.json['error']
-    # There is no way to change it in the portal
-    assert owner.post('/api/services/fixed-link/address_change',
-                      json={'link_url': 'https://example.org/elsewhere'}).status_code in (404, 405)
-
+    assert resp.status_code == 200 and resp.json['review_needed'] and resp.json['status'] == 'pending'
     page = owner.get('/edit_service/fixed-link').get_data(as_text=True)
-    assert 'id="svc-link-url" class="form-control" readonly' in page
-    form = re.search(r'id="address-change-btn" href="([^"]+)"', page).group(1).replace('&amp;', '&')
-    assert form.startswith(portal.config['WEB_SERVICE_REVIEW_URL'] + '?')
-    query = parse_qs(urlparse(form).query)
-    assert query['summary'] == ['Web address change: Renamed']
-    assert 'Current address: https://example.org/fixed' in query['description'][0]
+    assert 'id="address-change-btn"' not in page and 'readonly' not in page
     consumer = portal.test_client()
     login(consumer, 'TestConsumer')
-    assert b'href="https://example.org/fixed"' in consumer.get('/available_services/fixed-link').data
+    assert consumer.get('/available_services/fixed-link').status_code == 404
+    approve(portal, 'fixed-link')
+    assert b'href="https://example.org/elsewhere"' in consumer.get('/available_services/fixed-link').data
 
 
 def test_link_service(portal):
@@ -789,58 +906,50 @@ def test_link_service(portal):
 def _check_link_service(portal):
     client = add_web_service(portal, 'link-svc', 'https://example.org/my-service', description='hosted elsewhere')
 
-    # A request without a service project is refused, for admins too
-    with as_admin(portal, client, 'TestAuthor'):
-        assert client.post('/api/request_web_service', json={'access_project_ids': []}).status_code == 400
-
     # Listed for everyone; the link itself is for members of its service project
     anonymous = portal.test_client()
     page = anonymous.get('/available_services/link-svc')
     assert page.status_code == 200
     assert b'href="https://example.org/my-service"' not in page.data
-    assert b'Web Service' in anonymous.get('/available_services').data
+    assert b'Website' in anonymous.get('/available_services').data
 
     # Never proxied, even for a logged-in project member
     login(anonymous, 'TestConsumer')
     assert b'href="https://example.org/my-service"' in anonymous.get('/available_services/link-svc').data
     assert anonymous.get('/available_services/link-svc/proxy/w1').status_code in (400, 401)
     login(client, 'TestAuthor')
+    assert b'Public web interface' in client.get('/my_services').data
     assert b'Nothing to install' in client.get('/register_service/success/link-svc').data
 
 
 @pytest.mark.parametrize('url', ['javascript:alert(1)', 'ftp://example.org', 'example.org', '',
                                  'data:text/html,hi', ' javascript:alert(1)'])
 def test_link_rejects_bad_urls(portal, url):
-    """Neither the admin adding a web service nor an address change accepts a non-web address."""
+    """A public web interface registration rejects a non-web address."""
     owner = portal.test_client()
     login(owner, 'TestAuthor')
-    asked = request_web_service(owner)['name']
-    admin = portal.test_client()
-    with as_admin(portal, admin, 'TestOutsider'):
-        resp = admin.post(f'/admin/web_requests/{asked}/complete',
-                          json={'service_name': 'link-bad', 'title': 'Bad', 'link_url': url})
-        assert resp.status_code == 400 and resp.json['field'] == 'link_url'
-        assert admin.post(f'/admin/web_requests/{asked}/reject').status_code == 200
+    resp = owner.post('/api/register_service', json={
+        'service_name': 'link-bad', 'title': 'Bad', 'hosting': 'public',
+        'web_interface': True, 'link_url': url, 'access_project_ids': [CONSUMER_PROJECT]})
+    assert resp.status_code == 400 and 'address' in resp.json['error']
 
 
 def test_switch_mode_on_edit(portal):
-    """A node service cannot become a web service by editing: web services are requested."""
+    """A service can move from FABnet to a public web interface, which needs review."""
     client = portal.test_client()
     _register(portal, 'switcher', 'GET', 8080)
-    with as_admin(portal, client, 'TestAuthor'):
-        resp = client.post('/api/update_service', json={
-            'service_name': 'switcher', 'auth_mode': 'link', 'access_project_ids': [CONSUMER_PROJECT],
-            'link_url': 'https://example.org'})
-        assert resp.status_code == 400 and 'requested' in resp.json['error']
-        page = client.get('/edit_service/switcher').get_data(as_text=True)
-        assert 'id="mode-link" value="link" disabled' in page
+    login(client, 'TestAuthor')
+    resp = client.post('/api/update_service', json={
+        'service_name': 'switcher', 'hosting': 'public', 'web_interface': True,
+        'access_project_ids': [CONSUMER_PROJECT], 'link_url': 'https://example.org'})
+    assert resp.status_code == 200 and resp.json['review_needed'] and resp.json['status'] == 'pending'
 
-    # A failed update leaves the service unchanged (the API-key mode no longer exists)
+    # A failed update leaves the service unchanged (the API-key mode does not exist)
     resp = client.post('/api/update_service', json={'service_name': 'switcher', 'auth_mode': 'api_key'})
     assert resp.status_code == 400
     from models import Service
     with portal.app_context():
-        assert Service.query.filter_by(name='switcher').first().auth_mode == 'fabric_token'
+        assert Service.query.filter_by(name='switcher').first().auth_mode == 'link'
 
 
 # ── Existing databases get the new columns ──
@@ -864,8 +973,8 @@ def test_old_database_is_upgraded(tmp_path):
                    env=env, check=True, capture_output=True)
 
     conn = sqlite3.connect(db_file)
-    row = conn.execute("SELECT auth_mode, link_url FROM services WHERE name='old'").fetchone()
-    assert row == ('fabric_token', None)
+    row = conn.execute("SELECT auth_mode, hosting, link_url FROM services WHERE name='old'").fetchone()
+    assert row == ('fabric_token', 'fabnet', None)
 
 
 def test_api_key_services_become_token_services(tmp_path):
@@ -888,8 +997,9 @@ def test_api_key_services_become_token_services(tmp_path):
                    env=env, check=True, capture_output=True)
 
     conn = sqlite3.connect(db_file)
-    rows = dict(conn.execute("SELECT name, auth_mode FROM services").fetchall())
-    assert rows == {'a': 'fabric_token', 'b': 'link'}
+    rows = {name: (auth_mode, hosting)
+            for name, auth_mode, hosting in conn.execute("SELECT name, auth_mode, hosting FROM services")}
+    assert rows == {'a': ('fabric_token', 'fabnet'), 'b': ('link', 'public')}
 
 
 def test_api_key_mode_cannot_be_registered(portal):
@@ -1185,6 +1295,7 @@ def test_service_list_greys_out_services_the_user_cannot_use(portal, service):
             'nodes': [{'name': 'n', 'ipv6': '::1', 'port': 8080}],
             'widgets': [{'id': 'w1', 'type': 'button', 'label': 'x', 'endpoint': '/api/x', 'method': 'GET'}]})
         assert resp.status_code == 201, resp.json
+        approve(portal, name)
         _set_service_project(portal, name, project)
 
     import re
@@ -1229,15 +1340,7 @@ def test_service_list_greys_out_services_the_user_cannot_use(portal, service):
 
 
 def test_approved_website_links_are_listed_for_everyone(portal):
-    client = portal.test_client()
-    login(client, 'TestAuthor')
-    asked = request_web_service(client)['name']
-    # Not listed while it is a request
-    assert asked not in portal.test_client().get('/available_services').get_data(as_text=True)
-    admin = portal.test_client()
-    with as_admin(portal, admin, 'TestOutsider'):
-        assert admin.post(f'/admin/web_requests/{asked}/complete', json={
-            'service_name': 'link-for-all', 'title': 'Link for all', 'link_url': 'https://example.org'}).status_code == 200
+    add_web_service(portal, 'link-for-all', 'https://example.org', title='Link for all')
     assert b'href="/available_services/link-for-all"' in portal.test_client().get('/available_services').data
 
 
@@ -1270,6 +1373,7 @@ def test_node_gets_a_service_token_for_the_service_project(portal, service):
         'service_name': 'second-project-svc', 'access_project_ids': [CONSUMER_PROJECT],
         'nodes': [{'name': 'n', 'ipv6': '::1', 'port': _free_port(socket.AF_INET6, '::1')}],
         'widgets': [{'id': 'w1', 'type': 'button', 'label': 'x', 'endpoint': '/api/x', 'method': 'GET'}]})
+    approve(portal, 'second-project-svc')
     _set_service_project(portal, 'second-project-svc', SECOND_SERVICE_PROJECT)
     client.get('/available_services/second-project-svc')
     client.get('/available_services/second-project-svc/proxy/w1')
@@ -1422,6 +1526,7 @@ def test_service_has_a_friendly_name_and_an_address(portal, service):
             'nodes': [{'name': 'n', 'ipv6': '::1', 'port': 8080}],
             'widgets': [{'id': 'w1', 'type': 'button', 'label': 'x', 'endpoint': '/api/x', 'method': 'GET'}]}
     assert client.post('/api/register_service', json=body).status_code == 201
+    approve(portal, 'friendly-svc')
 
     # People see the name; the address keeps the short form
     listing = client.get('/available_services').get_data(as_text=True)
@@ -1439,6 +1544,7 @@ def test_service_has_a_friendly_name_and_an_address(portal, service):
     # Without a name (older clients), the short name is shown
     assert client.post('/api/register_service', json={
         k: v for k, v in dict(body, service_name='no-title-svc').items() if k != 'title'}).status_code == 201
+    approve(portal, 'no-title-svc')
     assert 'no-title-svc' in client.get('/available_services').get_data(as_text=True)
 
 
@@ -1465,9 +1571,8 @@ def test_nodes_may_be_on_fabnetv6_or_fabnetv4(portal, service):
         portal.config['SERVICE_NODE_NETWORK'] = before
 
 
-def test_older_pending_web_services_are_still_approved_explicitly(portal, service):
-    """Web services from before requests may still be waiting ('pending'): an admin
-    approves the address and ticket shown, and their owner cannot change the address."""
+def test_approve_rejects_a_stale_public_address(portal, service):
+    """An approval applies only to the public address the admin was shown."""
     from models import Service, db
     owner = add_web_service(portal, 'older-link', 'https://example.org/first')
     with portal.app_context():
@@ -1475,15 +1580,17 @@ def test_older_pending_web_services_are_still_approved_explicitly(portal, servic
         svc.status, svc.review_ticket = 'pending', 'SR-1'
         db.session.commit()
     resp = owner.post('/api/update_service', json={
-        'service_name': 'older-link', 'auth_mode': 'link', 'link_url': 'https://example.org/second',
+        'service_name': 'older-link', 'hosting': 'public', 'web_interface': True,
+        'link_url': 'https://example.org/second',
         'access_project_ids': [CONSUMER_PROJECT]})
-    assert resp.status_code == 400
+    assert resp.status_code == 200 and resp.json['review_needed']
     admin = portal.test_client()
     with as_admin(portal, admin, 'TestOutsider'):
-        resp = admin.post('/admin/services/older-link/review',
-                          json={'decision': 'approve', 'link_url': 'https://example.org/second', 'review_ticket': 'SR-1'})
+        stale = _review_payload(portal, 'older-link')
+        stale['link_url'] = 'https://example.org/first'
+        resp = admin.post('/admin/services/older-link/review', json=stale)
         assert resp.status_code == 409
-        approve_link(admin, 'older-link', 'https://example.org/first')
+        approve_as(portal, admin, 'older-link')
 
 
 def test_request_access_names_the_project(portal, service):
@@ -1495,6 +1602,7 @@ def test_request_access_names_the_project(portal, service):
         'widgets': [{'id': 'w1', 'type': 'button', 'label': 'x', 'endpoint': '/api/x', 'method': 'GET'}],
     }
     assert owner.post('/api/register_service', json=body).status_code == 201
+    approve(portal, 'named-project-svc')
     outsider = portal.test_client()
     login(outsider, 'TestOutsider')
     # The email button is the owner's choice, and off unless they switch it on
@@ -1595,9 +1703,9 @@ def test_about_text_is_saved_and_shown(portal, service):
     body = {
         'service_name': 'echo-svc', 'title': 'Echo', 'description': 'test',
         'access_project_ids': [CONSUMER_PROJECT],
-        'nodes': [{'name': 'n1', 'ipv6': '::1', 'port': 5001}],
-        'widgets': [{'id': 'w1', 'type': 'form', 'label': 'Echo GET', 'endpoint': '/api/echo',
-                     'method': 'GET', 'input_fields': [{'name': 'host', 'label': 'Host'}]}],
+        'nodes': [{'name': 'n1', 'ipv6': '::1', 'port': service_port(portal)}],
+        # Its widgets as they are: a changed endpoint would send it for review again
+        'widgets': _saved_widgets(portal, 'echo-svc'),
     }
     resp = client.post('/api/update_service', json=dict(body, details='x' * 4001))
     assert resp.status_code == 400 and '4000' in resp.json['error']
@@ -1620,6 +1728,7 @@ def test_user_menu_and_my_services_actions(portal, service):
     login(client, 'TestAuthor')
     page = client.get('/my_services').get_data(as_text=True)
     assert 'id="user-menu"' in page and 'Your service projects' in page and '>Log out</a>' in page
+    assert '>FABnet<' in page
     assert 'href="/available_services/echo-svc">View</a>' in page
     assert 'href="/edit_service/echo-svc">Edit</a>' in page
     assert 'id="delete-modal"' in page and 'confirm(' not in page and 'alert(' not in page
@@ -1631,13 +1740,15 @@ def test_user_menu_and_my_services_actions(portal, service):
 
 
 def test_registration_steps_and_review_ticket(portal):
-    """Step 1 points authors without a service project to the help desk."""
+    """Registration asks location and interface questions and explains review."""
     owner = portal.test_client()
     login(owner, 'TestAuthor')
     page = owner.get('/register_service').get_data(as_text=True)
     assert 'Register a FABRIC Service' in page
-    # No ticket to enter: a web service is requested in one click
-    assert 'id="review-form-note"' in page and 'id="svc-review-ticket"' not in page
+    assert '2. Where does it run?' in page
+    assert 'name="hosting"' in page and 'name="web-interface"' in page
+    assert 'id="review-note"' in page and 'Submit for review' in page
+    assert 'id="svc-review-ticket"' not in page
     assert 'Need another one?' in page
     # An admin who owns no service project gets no form either: only how to request one
     admin = portal.test_client()
@@ -1672,11 +1783,13 @@ def test_one_service_per_project(portal, service):
     assert owner.post('/api/register_service', json=shared).status_code == 201
 
     with portal_config(portal, ONE_SERVICE_PER_PROJECT=True):
-        # A new service under a project that has one is refused, for both kinds
+        # A new service under a project that has one is refused, for both locations
         resp = owner.post('/api/register_service',
                           json=dict(NODE_SERVICE, service_name='second-node', access_project_ids=[CONSUMER_PROJECT]))
         assert resp.status_code == 400 and 'already has a service' in resp.json['error'], resp.json
-        resp = owner.post('/api/request_web_service', json={'access_project_ids': [CONSUMER_PROJECT]})
+        resp = owner.post('/api/register_service', json={
+            'service_name': 'second-public', 'hosting': 'public', 'web_interface': True,
+            'link_url': 'https://example.org', 'access_project_ids': [CONSUMER_PROJECT]})
         assert resp.status_code == 400 and 'already has a service' in resp.json['error'], resp.json
         # Their only project has a service: no form, only how to request another project
         resp = owner.get('/register_service')
@@ -1689,11 +1802,10 @@ def test_one_service_per_project(portal, service):
         assert f'window.USED_PROJECTS = {{"{CONSUMER_PROJECT}": ' in owner.get('/edit_service/shared-before').get_data(as_text=True)
 
 
-# ── Web service security review filed on the FABRIC help desk ──
+# ── Security reviews filed on the FABRIC help desk ──
 
-def test_web_service_review_is_filed_on_the_help_desk(portal, fabric_uis):
-    """With a help desk account the portal files the review of a request itself.
-    No form opens."""
+def test_public_web_review_is_filed_on_the_help_desk(portal, fabric_uis):
+    """With a help desk account the portal files a public service review itself."""
     from models import Service
     jira = dict(JIRA_URL=fabric_uis, JIRA_USER=fabric_uis_standin.JIRA_USER,
                 JIRA_API_TOKEN=fabric_uis_standin.JIRA_TOKEN)
@@ -1702,31 +1814,38 @@ def test_web_service_review_is_filed_on_the_help_desk(portal, fabric_uis):
     filed = fabric_uis_standin.JIRA_REQUESTS
     with portal_config(portal, **jira):
         page = owner.get('/register_service').get_data(as_text=True)
-        assert 'The portal files a security review request' in page
+        assert 'Submitting files the review on the FABRIC help desk for you' in page
 
         before = len(filed)
-        asked = request_web_service(owner)
-        assert asked['review_form_url'] is None and asked['review_ticket'] == f'FSR-{100 + before + 1}'
+        resp = owner.post('/api/register_service', json={
+            'service_name': 'filed-link', 'title': 'Filed Link', 'hosting': 'public',
+            'web_interface': True, 'link_url': 'https://example.org/filed',
+            'access_project_ids': [CONSUMER_PROJECT]})
+        assert resp.status_code == 201, resp.json
+        filed_service = resp.json
+        assert filed_service['review_form_url'] is None
+        assert filed_service['review_ticket'] == f'FSR-{100 + before + 1}'
         body = filed[-1]
         assert body['serviceDeskId'] == '2' and body['requestTypeId'] == '134'
         assert body['raiseOnBehalfOf'] == 'author@example.org'
-        assert body['requestFieldValues']['summary'] == 'Web service request: Service - Echo'
-        assert asked['name'] in body['requestFieldValues']['description']
-        assert asked['review_ticket'].encode() in owner.get(asked['url']).data
+        assert body['requestFieldValues']['summary'] == 'Security review: Filed Link'
+        assert 'https://example.org/filed' in body['requestFieldValues']['description']
+        assert filed_service['review_ticket'].encode() in owner.get(filed_service['url']).data
 
         admin = portal.test_client()
         with as_admin(portal, admin, 'TestOutsider'):
-            assert asked['review_ticket'] in admin.get('/admin').get_data(as_text=True)
-            assert admin.post(f"/admin/web_requests/{asked['name']}/complete", json={
-                'service_name': 'filed-link', 'title': 'Filed Link',
-                'link_url': 'https://example.org/filed'}).status_code == 200
+            assert filed_service['review_ticket'] in admin.get('/admin').get_data(as_text=True)
+            approve_as(portal, admin, 'filed-link')
         with portal.app_context():
-            assert Service.query.filter_by(name='filed-link').one().review_ticket == asked['review_ticket']
+            assert Service.query.filter_by(name='filed-link').one().review_ticket == filed_service['review_ticket']
 
         # Not a help desk customer: filed by the portal's account instead
         fabric_uis_standin.JIRA_CUSTOMERS.discard('author@example.org')
         try:
-            request_web_service(owner)
+            resp = owner.post('/api/register_service', json={
+                'service_name': 'filed-without-customer', 'hosting': 'public', 'web_interface': True,
+                'link_url': 'https://example.org/other', 'access_project_ids': [CONSUMER_PROJECT]})
+            assert resp.status_code == 201
             assert 'raiseOnBehalfOf' not in filed[-1]
         finally:
             fabric_uis_standin.JIRA_CUSTOMERS.add('author@example.org')
@@ -1735,10 +1854,33 @@ def test_web_service_review_is_filed_on_the_help_desk(portal, fabric_uis):
     with portal_config(portal, **dict(jira, JIRA_URL=f'http://127.0.0.1:{_free_port()}')):
         with portal.app_context():
             count = Service.query.count()
-        resp = owner.post('/api/request_web_service', json={'access_project_ids': [CONSUMER_PROJECT]})
+        resp = owner.post('/api/register_service', json={
+            'service_name': 'jira-down', 'hosting': 'public', 'web_interface': True,
+            'link_url': 'https://example.org/down', 'access_project_ids': [CONSUMER_PROJECT]})
         assert resp.status_code == 502 and 'help desk' in resp.json['error']
         with portal.app_context():
             assert Service.query.count() == count
+
+
+def test_fabnet_review_is_filed_with_node_and_endpoint(portal, fabric_uis):
+    jira = dict(JIRA_URL=fabric_uis, JIRA_USER=fabric_uis_standin.JIRA_USER,
+                JIRA_API_TOKEN=fabric_uis_standin.JIRA_TOKEN)
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    filed = fabric_uis_standin.JIRA_REQUESTS
+    before = len(filed)
+    with portal_config(portal, **jira):
+        resp = owner.post('/api/register_service', json={
+            'service_name': 'filed-fabnet', 'hosting': 'fabnet',
+            'access_project_ids': [CONSUMER_PROJECT],
+            'nodes': [{'name': 'compute-1', 'ipv6': '::1', 'port': 8765}],
+            'widgets': [{'id': 'w1', 'type': 'button', 'label': 'Measure',
+                         'endpoint': '/api/measure', 'method': 'POST'}],
+        })
+    assert resp.status_code == 201 and len(filed) == before + 1
+    description = filed[-1]['requestFieldValues']['description']
+    assert 'Node compute-1: ::1 port 8765' in description
+    assert 'Endpoint: POST /api/measure' in description
 
 
 def test_one_service_per_project_holds_under_concurrent_registrations(portal, monkeypatch):
@@ -1872,9 +2014,8 @@ def test_stale_rejection_does_not_delete_a_service_added_meanwhile(portal, monke
     request and deleting it. The service that is now listed must stay."""
     from models import Service, ServiceProjectClaim, db
     import routes.admin as admin_routes
-    owner = portal.test_client()
-    login(owner, 'TestAuthor')
-    asked = request_web_service(owner)['name']
+    asked = 'stale-request'
+    _legacy_web_request(portal, asked)
     with portal.app_context():
         request_id = Service.query.filter_by(name=asked).one().id
         db.session.add(ServiceProjectClaim(service_id=request_id, project_id='stale-claim-project'))
@@ -1901,16 +2042,21 @@ def test_stale_rejection_does_not_delete_a_service_added_meanwhile(portal, monke
 
 def test_a_rejected_web_service_can_be_approved_later(portal, service):
     """A rejection (say, a misclick) is not final: the admin page lists it with Approve."""
-    from models import Service, db
-    add_web_service(portal, 'second-chance', 'https://example.org/second-chance')
-    with portal.app_context():
-        Service.query.filter_by(name='second-chance').one().status = 'rejected'
-        db.session.commit()
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    resp = owner.post('/api/register_service', json={
+        'service_name': 'second-chance', 'hosting': 'public', 'web_interface': True,
+        'link_url': 'https://example.org/second-chance',
+        'access_project_ids': [CONSUMER_PROJECT]})
+    assert resp.status_code == 201
     admin = portal.test_client()
     with as_admin(portal, admin, 'TestOutsider'):
+        rejected = admin.post('/admin/services/second-chance/review', json={'decision': 'reject'})
+        assert rejected.status_code == 200 and rejected.json['status'] == 'rejected'
         page = admin.get('/admin').get_data(as_text=True)
-        assert 'data-name="second-chance" data-url="https://example.org/second-chance"' in page
-        approve_link(admin, 'second-chance', 'https://example.org/second-chance', ticket=None)
+        assert 'data-name="second-chance"' in page
+        assert 'data-url="https://example.org/second-chance"' in page
+        approve_as(portal, admin, 'second-chance')
     assert b'second-chance' in portal.test_client().get('/available_services').data
 
 
@@ -2083,6 +2229,7 @@ def test_admin_retires_and_restores_a_service(portal, service, node):
     owner = portal.test_client()
     login(owner, 'TestAuthor')
     assert owner.post('/api/register_service', json=_retire_payload(node['port'])).status_code == 201
+    approve(portal, 'retire-svc')
 
     consumer = portal.test_client()
     login(consumer, 'TestConsumer')
@@ -2180,3 +2327,41 @@ def test_retirement_during_an_edit_is_not_undone(portal, node, monkeypatch):
         assert (svc.status, svc.auth_mode) == ('retired', 'link')
         db.session.delete(svc)
         db.session.commit()
+
+
+def test_changing_an_endpoint_needs_review_again(portal, service, node):
+    """The review covers the endpoints the portal calls: a new endpoint or method on an
+    approved service sends it back to review; a new label does not."""
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    widget = {'id': 'w1', 'type': 'button', 'label': 'Echo', 'endpoint': '/api/echo', 'method': 'GET'}
+    body = {'service_name': 'endpoint-review', 'hosting': 'fabnet',
+            'access_project_ids': [CONSUMER_PROJECT],
+            'nodes': [{'name': 'n', 'ipv6': '::1', 'port': node['port']}], 'widgets': [widget]}
+    assert owner.post('/api/register_service', json=body).status_code == 201
+    approve(portal, 'endpoint-review')
+    resp = owner.post('/api/update_service', json=dict(body, widgets=[dict(widget, label='Echo it')]))
+    assert resp.json['status'] == 'active' and resp.json['review_needed'] is False
+    for change in ({'endpoint': '/api/other'}, {'method': 'POST'}):
+        approve(portal, 'endpoint-review') if resp.json['status'] == 'pending' else None
+        resp = owner.post('/api/update_service', json=dict(body, widgets=[dict(widget, **change)]))
+        assert resp.json['status'] == 'pending' and resp.json['review_needed'] is True, change
+
+
+def test_approve_rejects_stale_widgets(portal, service, node):
+    """An admin's approval names the widgets they were shown: an endpoint changed while
+    the service waits is not approved with it."""
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    widget = {'id': 'w1', 'type': 'button', 'label': 'Echo', 'endpoint': '/api/echo', 'method': 'GET'}
+    body = {'service_name': 'stale-widgets', 'hosting': 'fabnet',
+            'access_project_ids': [CONSUMER_PROJECT],
+            'nodes': [{'name': 'n', 'ipv6': '::1', 'port': node['port']}], 'widgets': [widget]}
+    assert owner.post('/api/register_service', json=body).status_code == 201
+    shown = _review_payload(portal, 'stale-widgets')
+    resp = owner.post('/api/update_service', json=dict(body, widgets=[dict(widget, endpoint='/api/other')]))
+    assert resp.status_code == 200 and resp.json['status'] == 'pending'
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        assert admin.post('/admin/services/stale-widgets/review', json=shown).status_code == 409
+        approve_as(portal, admin, 'stale-widgets')

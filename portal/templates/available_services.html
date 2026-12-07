@@ -56,7 +56,7 @@
                 </div>
                 <div class="card-footer bg-transparent d-flex justify-content-between align-items-center">
                     <small class="text-muted">by {{ svc.owner.username }}</small>
-                    {% if svc.auth_mode == 'link' %}<span class="badge bg-info text-dark">Web Service</span>{% endif %}
+                    {% if svc.auth_mode == 'link' %}<span class="badge bg-info text-dark" title="Opens its own website">Website</span>{% endif %}
                     {% if svc.id not in usable %}
                         {% if current_user %}
                         <span class="badge bg-warning text-dark" title="You are not a member of this service's FABRIC service project">Request access</span>
