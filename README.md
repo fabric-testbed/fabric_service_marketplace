@@ -76,13 +76,13 @@ URL, TLS cert, IP allowlist and secret in one call.
    request type 135; the portal shows their FABRIC UUID to copy into it), then
    refresh their projects once a FABRIC admin has created it. A project that
    already has a service is listed for updating that service instead.
-2. **Where does it run?** On FABRIC nodes over FABnet (FABnetv6 or FABNetv4),
+2. **Service details:** its name and description.
+3. **Where does it run?** On FABRIC nodes over FABnet (FABnetv6 or FABNetv4),
    or at a public address (public IP or DNS name). And: **does it authenticate
    users with their FABRIC token?** If not, the portal gives the owner the code
    to add. There are no service types; the form shows the fields that follow
    from these answers (below).
-3. **Details:** name and description; for a FABnet service, the form users fill
-   in on its page (step 4).
+4. For a FABnet service, **the form users fill in** on its page.
 
 Every owner of the service's project can edit or delete it afterwards, not only
 the one who registered it.
@@ -107,10 +107,10 @@ service stay listed.
 |---|---|---|
 | Use when | The service runs on the author's slice VMs, on FABnetv6 or FABNetv4 (browsers cannot reach FABnet) | The service is at a public IP or DNS name, over HTTPS |
 | Users reach it | through its page here; the portal relays the form's calls via the gateway | themselves, at its address; the portal lists it and links members of its service project to it |
-| Who checks the user | the portal (login and service project membership), and the service (the user's FABRIC token) | the service (the user's FABRIC token or FABRIC sign-in); the portal only decides who sees the link |
+| Who checks the user | the portal (login and service project membership), and the service (the user's FABRIC token, with the Credential Manager's public keys) | the service (the user's FABRIC token or FABRIC sign-in); the portal only decides who sees the link |
 | Service receives | `Authorization: Bearer <user's FABRIC service token>` + `X-Fabric-User-Uuid/Name`, from the gateway | whatever its users send it |
 | Already checks FABRIC tokens | the owner gives the endpoint of their API; nothing to install | nothing to install |
-| Does not yet | the generated `app.py` (or `service_node/example_app.py`), which has the check | the generated token check (`fabric_user_for`), to add to the service |
+| Does not yet | the generated `app.py` (or `service_node/example_app.py`), which has the check | the generated token check (`check_fabric_token`), to add to the service |
 | Health check (once approved) | `GET /health` on each node, through the gateway | — |
 
 Browser cookies and headers never reach the node.
@@ -150,9 +150,13 @@ only use the ones open to a service project they are a member of; the others
 are marked **Request access**, which links to the project's page on
 the FABRIC portal.
 
-With the token check on, the generated node apps refuse non-service tokens
-too, so users calling a node directly from their VMs also need a service token
-(not the `resource` token a JupyterHub notebook uses).
+The generated node apps check a token themselves: its signature, with the
+public keys of FABRIC's Credential Manager (`/credmgr/certs`), that it has not
+expired, that its scope is `service`, and that it is for the service's project.
+So users calling a node directly from their VMs also need a service token (not
+the `resource` token a JupyterHub notebook uses). The portal itself asks
+FABRIC's user service who a user is, because it needs all their projects, as
+they are now.
 
 Tokens are kept server-side (`user_tokens` and `service_tokens` tables, deleted
 at logout). The login cookie goes only to FABRIC's user service and Credential
@@ -176,13 +180,14 @@ token is what service nodes receive.
 ```bash
 cd fabric_service_marketplace
 python3 -m venv venv && source venv/bin/activate
-pip install -r portal/requirements.txt -r gateway/requirements.txt pytest
+pip install -r portal/requirements.txt -r gateway/requirements.txt -r service_node/requirements.txt pytest
 python -m pytest tests -v
 ```
 
 The tests run without FABRIC. They start the real gateway as a separate
-process, a stand-in for FABRIC's user service (`tests/fabric_uis_standin.py`,
-which issues realistic service and resource tokens), and the portal, then run
+process, a stand-in for FABRIC's user service and Credential Manager
+(`tests/fabric_uis_standin.py`, which signs service and resource tokens as
+FABRIC does and serves its public keys), and the portal, then run
 node apps on `[::1]`: a header-echo node, the example app, and freshly
 generated apps (GET and POST). They cover FABnet and public services end to
 end, the code given to owners whose service does not check tokens yet, the security review and its approval, direct calls

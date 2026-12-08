@@ -12,12 +12,11 @@ It also stands in for two more things "Sign in with FABRIC" needs:
   - the Credential Manager's POST /credmgr/tokens/create, which issues a token
     for one project to whoever the cookie belongs to
 """
-import base64
-import hashlib
-import hmac
 import json
 import time
 
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
 from flask import Flask, jsonify, request
 
 AUTHOR_RESEARCH_PROJECT = 'pppppppp-0000-0000-0000-000000000001'
@@ -64,24 +63,22 @@ USERS = [
 # Every token the stand-in Credential Manager issued: (user uuid, project id, comment)
 ISSUED = []
 
-_KEY = b'test-signing-key'
+# Tokens are signed as the Credential Manager signs them (RS256), with a key made for
+# this run; its public half is served at /credmgr/certs, where node apps fetch it.
+_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_KID = 'test-key'
 
 
-def _b64(data):
-    return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
-
-
-def _sign(header, claims):
-    return _b64(hmac.new(_KEY, f'{header}.{claims}'.encode(), hashlib.sha256).digest())
-
-
-def make_token(user_uuid, scope='service', lifetime=3600, project=None):
-    header = _b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
-    data = {"uuid": user_uuid, "scope": scope, "exp": int(time.time()) + lifetime}
-    if project:
-        data["projects"] = [{"uuid": project}]
-    claims = _b64(json.dumps(data).encode())
-    return f'{header}.{claims}.{_sign(header, claims)}'
+def make_token(user_uuid, scope='service', lifetime=3600, project=None, key=None):
+    """A token for the user, for `project`; without one, it lists every project the
+    user is in. `key`: sign with another key (a forged token)."""
+    user = next((u for u in USERS if u['uuid'] == user_uuid), {})
+    projects = [project] if project else user.get('project_ids', [])
+    data = {"uuid": user_uuid, "name": user.get('name'), "email": user.get('email'), "scope": scope,
+            "exp": int(time.time()) + lifetime,
+            "projects": [{"uuid": p, "name": PROJECTS.get(p, {}).get('name'),
+                          "project_type": PROJECTS.get(p, {}).get('project_type', 'research')} for p in projects]}
+    return jwt.encode(data, key or _KEY, algorithm='RS256', headers={'kid': _KID})
 
 
 def login_cookie(user_uuid, lifetime=3600):
@@ -91,13 +88,8 @@ def login_cookie(user_uuid, lifetime=3600):
 
 def _user_from_token(token):
     try:
-        header, claims, signature = token.split('.')
-        if not hmac.compare_digest(signature, _sign(header, claims)):
-            return None
-        data = json.loads(base64.urlsafe_b64decode(claims + '=' * (-len(claims) % 4)))
-        if data['exp'] < time.time():
-            return None
-    except (ValueError, KeyError, TypeError):
+        data = jwt.decode(token, _KEY.public_key(), algorithms=['RS256'], options={'require': ['exp']})
+    except (jwt.PyJWTError, ValueError, TypeError):
         return None
     return next((u for u in USERS if u['uuid'] == data.get('uuid')), None)
 
@@ -117,6 +109,13 @@ def _caller():
 
 
 app = Flask(__name__)
+
+
+@app.route('/credmgr/certs')
+def certs():
+    """The Credential Manager's public keys (JWKS)."""
+    jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(_KEY.public_key()))
+    return jsonify({"keys": [dict(jwk, kid=_KID, use='sig', alg='RS256')]})
 
 
 @app.route('/whoami')

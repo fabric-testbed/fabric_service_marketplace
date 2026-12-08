@@ -699,6 +699,12 @@ document.getElementById('register-btn').addEventListener('click', async () => {
                        : 'Please choose the service project this service belongs to.');
         return;
     }
+    if (!title) { fieldError(titleInput, 'Please give your service a name.'); return; }
+    if (!SERVICE_NAME_RE.test(serviceName)) {
+        fieldError(nameInput, 'Use lowercase letters, numbers and hyphens: 3 to 50 characters, ' +
+                              'starting and ending with a letter or number. Example: fabric-llm-service');
+        return;
+    }
     if (hosting === 'fabnet') {
         const problem = nodeProblem();
         if (problem) { fieldError(problem[0], problem[1]); return; }
@@ -708,12 +714,6 @@ document.getElementById('register-btn').addEventListener('click', async () => {
             fieldError(linkInput, 'The address must start with https://: users send their FABRIC token to it.');
             return;
         }
-    }
-    if (!title) { fieldError(titleInput, 'Please give your service a name.'); return; }
-    if (!SERVICE_NAME_RE.test(serviceName)) {
-        fieldError(nameInput, 'Use lowercase letters, numbers and hyphens: 3 to 50 characters, ' +
-                              'starting and ending with a letter or number. Example: fabric-llm-service');
-        return;
     }
 
     let collectedWidgets = [];

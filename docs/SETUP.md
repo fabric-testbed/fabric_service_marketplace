@@ -243,7 +243,7 @@ Lead Request) stays as it is for the main FABRIC portal.
 
 ### Registering: where it runs, and the security review
 
-There are no service types. Step 2 of the form asks **where the service runs**
+There are no service types. Step 3 of the form asks **where the service runs**
 (on FABRIC nodes over FABnet, or at a public IP/DNS address) and **whether it
 authenticates users with their FABRIC token**:
 
@@ -312,7 +312,7 @@ with FABnetv6 or FABNetv4 attached:
 ```bash
 sudo apt update && sudo apt install -y python3 python3-venv
 python3 -m venv venv && source venv/bin/activate
-pip install flask requests
+pip install flask "pyjwt[crypto]"
 python app.py         # the code shown after registering
 ```
 
@@ -330,13 +330,29 @@ parts:
 |---|---|---|
 | 1. Setup | keep | Creates the Flask app |
 | 2. Health check, `GET /health` | keep | Returns `{"status": "ok"}` without a token, so anyone can check the app is running |
-| 3. FABRIC token check | keep on | Checks each request's FABRIC service token with FABRIC and requires one of the allowed projects. Switch: `CHECK_FABRIC_TOKEN` |
+| 3. FABRIC token check | keep on | Checks each request's FABRIC service token and requires one of the allowed projects. Switch: `CHECK_FABRIC_TOKEN` |
 | 4. Your endpoints | **fill in** | One route per widget; fill in the lines marked `>>> FILL IN <<<` |
 
 **Should the token check stay on?** The portal already logs users in and checks
 the service's project before forwarding a request. But the node's
 FABnet address can be reached from any FABRIC slice, and direct callers skip
 the portal.
+
+**How a token is checked.** The app does not ask FABRIC about each token. It
+fetches the public keys of FABRIC's Credential Manager once
+(`https://cm.fabric-testbed.net/credmgr/certs`, set with `FABRIC_CREDMGR_URL`)
+and then checks every token itself:
+
+1. the signature (RS256) is the Credential Manager's, and the token has not expired;
+2. its `scope` is `service` (a `resource` token can create and delete slices as
+   the user, so it must never be sent to a service);
+3. its `projects` name one of the allowed projects, as a project of type `service`.
+
+The token never leaves the node. The node needs outbound HTTPS to the
+Credential Manager for the keys (they are read again every hour, so a withdrawn key stops being accepted); without it the app
+answers 503. A token says what was true when it was issued: a user removed from
+the project keeps access until their token expires, and a revoked token is
+accepted until then too.
 
 - **On (default):** only FABRIC users in the allowed projects can call the
   app, through the portal or directly from their own VMs
@@ -353,15 +369,13 @@ Reference app: `service_node/example_app.py`, run with
 (add `CHECK_FABRIC_TOKEN=false` to turn the check off).
 
 **Already have a REST API on the node that checks FABRIC tokens?** Answer
-*Yes: it already checks them* in step 2; you get no generated app. Change
+*Yes: it already checks them* in step 3; you get no generated app. Change
 **Endpoint on your node** from `/api/service_config` to your API's path (e.g.
 `/v1/measure`) and pick GET or POST. The portal sends the form's inputs there (as query parameters for GET, a
 JSON body for POST) with `Authorization: Bearer <user's FABRIC service token>`
 and `X-Fabric-User-Uuid/Name`, and shows the JSON you return. Add a
-`GET /health` endpoint. The token check is what `require_auth` in the
-generated app does: refuse tokens whose `scope` isn't
-`service`, check the token with FABRIC (`https://uis.fabric-testbed.net`), and
-require one of your allowed projects. `/health` can't be used as a widget
+`GET /health` endpoint. The token check is what `check_fabric_token` in the
+generated app does (below). `/health` can't be used as a widget
 endpoint.
 
 The service should explain its own use, e.g. on a page of its own or in the
@@ -382,13 +396,13 @@ check who is calling:
 - **It already authenticates users with FABRIC** (their FABRIC service token,
   or FABRIC sign-in): nothing to install.
 - **Not yet:** after submitting, the portal shows the **FABRIC token check**
-  with the service's project filled in. It is Python (`pip install requests`):
-  call `fabric_user_for(<the request's Authorization header>)` at the start of
+  with the service's project filled in. It is Python
+  (`pip install "pyjwt[crypto]"`): call
+  `check_fabric_token(<the request's Authorization header>)` at the start of
   every request and refuse the request when it says so. A Flask example is at
-  its end. It refuses tokens whose `scope` isn't `service`, checks the token
-  with FABRIC (`https://uis.fabric-testbed.net`) and requires the service's
-  project; the same two HTTPS calls can be made from any language. The
-  reviewer checks that it is in place before the service is listed.
+  its end. What it checks is under *How a token is checked* above; any JWT
+  library in any language can do the same. The reviewer checks that it is in
+  place before the service is listed.
 
 An admin can also change the address of a public service after a help desk
 review, with **Change web address** on the Admin page: the service keeps its

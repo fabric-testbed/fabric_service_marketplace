@@ -75,9 +75,9 @@
             <ol class="mt-2 mb-2">
                 <li>Add the code below to your service at
                     <a href="{{ service.link_url }}" target="_blank" rel="noopener">{{ service.link_url }}</a>
-                    (<code>pip install requests</code>). It is Python; the Flask example at its end shows how
+                    (<code>pip install "pyjwt[crypto]"</code>). It is Python; the Flask example at its end shows how
                     to call it, and the same two calls to FABRIC can be made from any language.</li>
-                <li>Call <code>fabric_user_for(...)</code> at the start of every request and refuse the
+                <li>Call <code>check_fabric_token(...)</code> at the start of every request and refuse the
                     request when it says so.</li>
                 <li>Users send <code>Authorization: Bearer &lt;FABRIC service token&gt;</code>; only members of
                     your service project get through.</li>
@@ -126,7 +126,7 @@
                 </li>
                 <li>Fill in the parts marked <code>&gt;&gt;&gt; FILL IN &lt;&lt;&lt;</code>: that is where the app
                     calls your service (a program, a local API, a web interface on the same machine).</li>
-                <li>Install and run it: <code>pip install flask requests</code>, then <code>python app.py</code>.</li>
+                <li>Install and run it: <code>pip install flask "pyjwt[crypto]"</code>, then <code>python app.py</code>.</li>
                 <li>Let the gateway reach its port on FABnet (open it in the node's firewall, if there is one).
                     Browsers never reach your nodes; the gateway does, for the portal.</li>
             </ol>
