@@ -15,9 +15,25 @@ csrf = CSRFProtect()
 
 
 def _upgrade_database():
-    """db.create_all() never alters existing tables; add new Service columns by hand,
-    and switch services from the removed API-key mode to the FABRIC token mode."""
-    existing = {c['name'] for c in db.inspect(db.engine).get_columns('services')}
+    """Create the tables, then add the columns db.create_all() never adds to existing
+    tables, and switch services from the removed API-key mode to the FABRIC token mode.
+
+    gunicorn's workers all start at once and each runs this: one transaction that takes
+    SQLite's write lock before looking at the tables, so the others wait for it and then
+    find nothing left to add."""
+    with db.engine.connect() as conn:
+        conn.exec_driver_sql('BEGIN IMMEDIATE')
+        try:
+            _upgrade_tables(conn)
+        except BaseException:
+            conn.rollback()
+            raise
+        conn.commit()
+
+
+def _upgrade_tables(conn):
+    db.metadata.create_all(conn)
+    existing = {c['name'] for c in db.inspect(conn).get_columns('services')}
     new_columns = {
         'auth_mode': "VARCHAR NOT NULL DEFAULT 'fabric_token'",
         'link_url': 'VARCHAR',
@@ -30,35 +46,34 @@ def _upgrade_database():
         'review_is_update': 'BOOLEAN NOT NULL DEFAULT 0',
         'fabric_auth': 'BOOLEAN',
     }
-    user_columns = {c['name'] for c in db.inspect(db.engine).get_columns('users')}
-    with db.engine.begin() as conn:
-        for name, ddl in new_columns.items():
-            if name not in existing:
-                conn.execute(db.text(f'ALTER TABLE services ADD COLUMN {name} {ddl}'))
-        if 'admin_from_fabric' not in user_columns:
-            conn.execute(db.text('ALTER TABLE users ADD COLUMN admin_from_fabric BOOLEAN NOT NULL DEFAULT 0'))
-        conn.execute(db.text("UPDATE services SET auth_mode = 'fabric_token' "
-                             "WHERE auth_mode NOT IN ('fabric_token', 'link')"))
-        # Website links (from before services were asked where they run) are public
-        conn.execute(db.text("UPDATE services SET hosting = 'public' WHERE auth_mode = 'link'"))
-        # A public service is only linked to: the portal no longer calls public APIs.
-        # One registered as such becomes a link, and waits for an admin to look at it.
-        conn.execute(db.text("UPDATE services SET auth_mode = 'link', canvas_json = '[]', status = 'pending' "
-                             "WHERE hosting = 'public' AND auth_mode != 'link'"))
-        # One service per project. A table from before it was keyed by the service is
-        # rebuilt (its rows are filled in again just below).
-        claims = db.metadata.tables['service_project_claims']
-        pk = db.inspect(conn).get_pk_constraint('service_project_claims')['constrained_columns']
-        if pk != ['service_id']:
-            claims.drop(conn)
-            claims.create(conn)
-        # Every project with a service is held by one of them (the oldest, where
-        # several already share it). Safe to run at every start.
-        conn.execute(db.text(
-            "INSERT OR IGNORE INTO service_project_claims (project_id, service_id) "
-            "SELECT access_project_id, MIN(id) FROM services "
-            "WHERE access_project_id IS NOT NULL AND access_project_id != '' "
-            "GROUP BY access_project_id"))
+    user_columns = {c['name'] for c in db.inspect(conn).get_columns('users')}
+    for name, ddl in new_columns.items():
+        if name not in existing:
+            conn.execute(db.text(f'ALTER TABLE services ADD COLUMN {name} {ddl}'))
+    if 'admin_from_fabric' not in user_columns:
+        conn.execute(db.text('ALTER TABLE users ADD COLUMN admin_from_fabric BOOLEAN NOT NULL DEFAULT 0'))
+    conn.execute(db.text("UPDATE services SET auth_mode = 'fabric_token' "
+                         "WHERE auth_mode NOT IN ('fabric_token', 'link')"))
+    # Website links (from before services were asked where they run) are public
+    conn.execute(db.text("UPDATE services SET hosting = 'public' WHERE auth_mode = 'link'"))
+    # A public service is only linked to: the portal no longer calls public APIs.
+    # One registered as such becomes a link, and waits for an admin to look at it.
+    conn.execute(db.text("UPDATE services SET auth_mode = 'link', canvas_json = '[]', status = 'pending' "
+                         "WHERE hosting = 'public' AND auth_mode != 'link'"))
+    # One service per project. A table from before it was keyed by the service is
+    # rebuilt (its rows are filled in again just below).
+    claims = db.metadata.tables['service_project_claims']
+    pk = db.inspect(conn).get_pk_constraint('service_project_claims')['constrained_columns']
+    if pk != ['service_id']:
+        claims.drop(conn)
+        claims.create(conn)
+    # Every project with a service is held by one of them (the oldest, where
+    # several already share it). Safe to run at every start.
+    conn.execute(db.text(
+        "INSERT OR IGNORE INTO service_project_claims (project_id, service_id) "
+        "SELECT access_project_id, MIN(id) FROM services "
+        "WHERE access_project_id IS NOT NULL AND access_project_id != '' "
+        "GROUP BY access_project_id"))
 
 
 def create_app():
@@ -143,7 +158,6 @@ def create_app():
 
     # Create tables, and add columns introduced after a database was created
     with app.app_context():
-        db.create_all()
         _upgrade_database()
 
     # CLI command to seed admin
