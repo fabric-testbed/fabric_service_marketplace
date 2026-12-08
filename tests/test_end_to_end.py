@@ -917,6 +917,11 @@ def test_fabnet_service_that_checks_tokens_itself_gets_no_app(portal, service, n
     page = owner.get('/register_service/success/own-api').get_data(as_text=True)
     assert 'id="flask-template"' in page and 'set up the Flask app' in page
     assert 'Authenticates users with their FABRIC token: No, not yet (its owner was given the code to add' in page
+    # Admins see the answer in the review queue, worded as in the help desk form
+    with as_admin(portal, portal.test_client(), 'TestOutsider') as admin:
+        queue = admin.get('/admin').get_data(as_text=True)
+    assert 'Authenticates users with their FABRIC token:' in ' '.join(queue.split())
+    assert 'No, not yet (its owner was given the code to add)' in queue
     # "It checks them now" needs no new review, and an edit that leaves the question out keeps the answer
     approve(portal, 'own-api')
     resp = owner.post('/api/update_service', json=dict(body, fabric_auth=True))
