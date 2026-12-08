@@ -68,6 +68,8 @@ class Service(db.Model):
     # the API the portal calls (fabric_token), e.g. https://api.example.org:8443
     link_url = db.Column(db.String, nullable=True)
     review_ticket = db.Column(db.String, nullable=True)  # help desk ticket of its latest security review
+    # Its latest review is of a change to a listed or reviewed service, not a new one
+    review_is_update = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     icon_color = db.Column(db.String, default='#3B82F6')
     canvas_json = db.Column(db.Text, nullable=False)  # JSON array of widgets
     # 'active' | 'pending' (waiting for its security review: registered, or where it runs

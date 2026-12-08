@@ -1,5 +1,5 @@
-{# Values to copy into the FABRIC help desk form (request type 134), which fills
-   only its request-type fields from a link: a Copy button next to each one.
+{# Values to copy into the FABRIC help desk forms (request types 134 and 135), which
+   fill only their request-type fields from a link: a Copy button next to each one.
    The click handler is in base.html ([data-copy]). #}
 
 {% macro copy_button(value, label='Copy', id=None) -%}
@@ -12,7 +12,7 @@
 {% macro project_lead_uuid(user) -%}
 {% if user and user.uuid %}
 <span class="project-lead-uuid small text-muted">
-    In the form, choose "New service project" and paste your FABRIC UUID as Project Lead UUID:
+    In the form, paste your FABRIC UUID as Project Lead UUID:
     <code class="user-select-all">{{ user.uuid }}</code> {{ copy_button(user.uuid) }}
 </span>
 {% endif %}

@@ -27,6 +27,7 @@ def _upgrade_database():
         'allow_owner_email': 'BOOLEAN NOT NULL DEFAULT 0',
         'review_ticket': 'VARCHAR',
         'hosting': "VARCHAR NOT NULL DEFAULT 'fabnet'",
+        'review_is_update': 'BOOLEAN NOT NULL DEFAULT 0',
     }
     user_columns = {c['name'] for c in db.inspect(db.engine).get_columns('users')}
     with db.engine.begin() as conn:
@@ -130,7 +131,7 @@ def create_app():
                 'current_year': datetime.now().year,
                 'access_help_url': app.config['ACCESS_HELP_URL'],
                 # Asking for a new service project uses the same help desk form
-                'service_project_request_url': app.config['WEB_SERVICE_REVIEW_URL'],
+                'service_project_request_url': app.config['SERVICE_PROJECT_REQUEST_URL'],
                 'web_service_review_url': app.config['WEB_SERVICE_REVIEW_URL'],
                 'jira_ticket_url': app.config['JIRA_TICKET_URL'],
                 'review_ticket_auto': jira_client.enabled()}

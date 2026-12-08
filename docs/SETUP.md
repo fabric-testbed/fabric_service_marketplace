@@ -226,16 +226,18 @@ Check with `curl -sI https://uis.fabric-testbed.net | head -1` on the portal.
 ## 3. Service authors
 
 Every service belongs to one FABRIC **service project** that the author owns.
-Authors who own none, or whose service projects all have a service already,
-get no form: Register shows only a **Request a service project** button, which opens the FABRIC help desk form
-(`PORTAL_WEB_SERVICE_REVIEW_URL`, request type 134). The user chooses *New service
-project*, types the project's name and pastes their FABRIC UUID as **Project
-Lead UUID**: the portal shows it with a Copy button next to every *Request a
-service project* link (user menu, Register, My Services). A FABRIC admin creates
-the project by hand. Once it exists, **Refresh my projects** reads their
-projects again (no new login while the FABRIC sign-in is valid).
-`PORTAL_SERVICE_PROJECT_REQUEST_URL` (form 41) is no longer used; form 41 stays
-in Jira for the main FABRIC portal.
+Register lists all of them, in two groups: *New service* (projects without a
+service) and *Already has a service: update it*; choosing one of the latter
+replaces the form with a link to that service's edit page. Authors who own none
+get no form: Register shows only a **Request a service project** button, which
+opens the FABRIC help desk's *Service Project Request* form
+(`PORTAL_SERVICE_PROJECT_REQUEST_URL`, request type 135): the project's name and
+description, **Project Lead UUID** and a summary of the proposed use. The portal
+shows the user's FABRIC UUID with a Copy button next to every *Request a service
+project* link (user menu, Register, My Services). A FABRIC admin creates the
+project by hand. Once it exists, **Refresh my projects** reads their projects
+again (no new login while the FABRIC sign-in is valid). Request type 41 (Project
+Lead Request) stays as it is for the main FABRIC portal.
 
 ### Registering: where it runs, and the security review
 
@@ -253,9 +255,11 @@ has its own web interface**:
 security review* (not listed; only the owner and admins see its page) and:
 
 - **Filed by the owner** (default): the help desk form
-  (`PORTAL_WEB_SERVICE_REVIEW_URL`, request type 134) opens in a new tab with
-  its Service Project UUID filled in: `?customfield_10058=<project uuid>`, the
-  field ID set by `PORTAL_JIRA_PROJECT_UUID_FIELD`. The Jira customer portal
+  (`PORTAL_WEB_SERVICE_REVIEW_URL`, request type 134: *Review of a new service*
+  or *Update of an existing service*, which the review text answers) opens in a new tab with
+  its Service Project UUID and Name filled in:
+  `?customfield_10058=<project uuid>&customfield_10059=<project name>`, field IDs
+  set by `PORTAL_JIRA_PROJECT_UUID_FIELD` and `PORTAL_JIRA_PROJECT_NAME_FIELD`. The Jira customer portal
   fills only request-type fields from a link, and only by field ID; the
   questions of the form's attached JSM Form never fill. So the success page
   shows the review text (service, project, requester, where it runs, its

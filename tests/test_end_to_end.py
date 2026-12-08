@@ -701,6 +701,7 @@ def _legacy_web_request(portal, name, owner='TestAuthor', project=CONSUMER_PROJE
 
 
 def test_public_web_interface_is_registered_pending_then_approved(portal, service):
+    from html import escape
     from urllib.parse import parse_qs, urlparse
     from models import Service
     owner = portal.test_client()
@@ -715,16 +716,17 @@ def test_public_web_interface_is_registered_pending_then_approved(portal, servic
         'access_project_ids': [CONSUMER_PROJECT]})
     assert resp.status_code == 201 and resp.json['status'] == 'pending'
     # The form fills only request-type fields from its link, by field ID: the link
-    # carries the service project's UUID and nothing else
+    # carries the service project's UUID and name and nothing else
     form = resp.json['review_form_url']
     assert form.startswith(portal.config['WEB_SERVICE_REVIEW_URL'] + '?')
-    assert parse_qs(urlparse(form).query) == {'customfield_10058': [CONSUMER_PROJECT]}
+    assert parse_qs(urlparse(form).query) == {'customfield_10058': [CONSUMER_PROJECT],
+                                              'customfield_10059': ['Service - Echo']}
     # The rest of the review is copied from the portal page into the form
     page = owner.get('/register_service/success/direct-link').get_data(as_text=True)
-    assert f'href="{form}"' in page and 'id="review-text"' in page
+    assert f'href="{escape(form)}"' in page and 'id="review-text"' in page
     assert 'Security review: direct-link' in page and 'https://example.org/direct' in page
     # in the form's own questions and answers
-    for answer in ('This request is for: Security review of a service',
+    for answer in ('This request is for: Review of a new service',
                    'Where it runs: At a public address', 'Own web interface: Yes',
                    'Address: https://example.org/direct', 'Access requests by email: No'):
         assert answer in page
@@ -1683,7 +1685,7 @@ def test_cannot_register_without_owning_a_service_project(portal):
         assert resp.status_code == 403
         page = resp.get_data(as_text=True)
         assert 'You do not own any service project' in page
-        assert f'href="{portal.config["WEB_SERVICE_REVIEW_URL"]}"' in page
+        assert f'href="{portal.config["SERVICE_PROJECT_REQUEST_URL"]}"' in page
         assert f'data-copy="{USER_IDS[name]}"' in page and 'Project Lead UUID' in page
         assert 'href="/register_service"' in page        # the menu still offers Register
         assert 'href="/my_services"' not in page
@@ -1768,7 +1770,7 @@ def test_registration_steps_and_review_ticket(portal):
         resp = admin.get('/register_service')
         page = resp.get_data(as_text=True)
         assert resp.status_code == 403 and 'You do not own any service project' in page
-        assert portal.config['WEB_SERVICE_REVIEW_URL'] in page and 'id="svc-project"' not in page
+        assert portal.config['SERVICE_PROJECT_REQUEST_URL'] in page and 'id="svc-project"' not in page
 
 
 # ── One service per service project ──
@@ -1803,11 +1805,15 @@ def test_one_service_per_project(portal, service):
             'service_name': 'second-public', 'hosting': 'public', 'web_interface': True,
             'link_url': 'https://example.org', 'access_project_ids': [CONSUMER_PROJECT]})
         assert resp.status_code == 400 and 'already has a service' in resp.json['error'], resp.json
-        # Their only project has a service: no form, only how to request another project
+        # Their only project has a service: the form still lists it, to update that
+        # service (its edit page) instead of registering a new one
         resp = owner.get('/register_service')
         page = resp.get_data(as_text=True)
-        assert resp.status_code == 403 and 'Each of your service projects already has a service' in page
-        assert portal.config['WEB_SERVICE_REVIEW_URL'] in page and 'id="svc-project"' not in page
+        assert resp.status_code == 200 and 'id="svc-project"' in page and 'id="update-instead"' in page
+        used = json.loads(page.split('window.USED_PROJECTS = ', 1)[1].split(';', 1)[0])
+        assert used[CONSUMER_PROJECT]['mine'] is True
+        assert used[CONSUMER_PROJECT]['name'] in ('echo-svc', 'shared-before')
+        assert portal.config['SERVICE_PROJECT_REQUEST_URL'] in page
         # A service that already shares its project keeps it when edited
         resp = owner.post('/api/update_service', json=dict(shared, description='still here'))
         assert resp.status_code == 200, resp.json
@@ -2381,11 +2387,12 @@ def test_approve_rejects_stale_widgets(portal, service, node):
         approve_as(portal, admin, 'stale-widgets')
 
 
-def test_service_project_requests_use_form_134_with_the_users_uuid(portal, service):
-    """Every "Request a service project" link opens help desk form 134, and shows the
-    user's FABRIC UUID with a Copy button for the form's Project Lead UUID question
-    (a JSM Form question, which a link cannot fill in). Form 41 is no longer linked."""
-    form = portal.config['WEB_SERVICE_REVIEW_URL']
+def test_service_project_requests_use_form_135_with_the_users_uuid(portal, service):
+    """Every "Request a service project" link opens help desk request type 135, and
+    shows the user's FABRIC UUID with a Copy button for its Project Lead UUID question
+    (a JSM Form question, which a link cannot fill in). Form 41 is not linked."""
+    form = portal.config['SERVICE_PROJECT_REQUEST_URL']
+    assert form.endswith('/create/135')
     owner = portal.test_client()
     login(owner, 'TestAuthor')
     uuid = USER_IDS['TestAuthor']
@@ -2411,14 +2418,36 @@ def test_review_link_field_id_comes_from_settings(portal, service):
     from urllib.parse import parse_qs, urlparse
     owner = portal.test_client()
     login(owner, 'TestAuthor')
-    with portal_config(portal, JIRA_PROJECT_UUID_FIELD='customfield_99999'):
+    with portal_config(portal, JIRA_PROJECT_UUID_FIELD='customfield_99999',
+                       JIRA_PROJECT_NAME_FIELD='customfield_99998'):
         resp = owner.post('/api/register_service', json={
             'service_name': 'field-from-settings', 'hosting': 'public', 'web_interface': True,
             'link_url': 'https://example.org/settings', 'access_project_ids': [CONSUMER_PROJECT]})
         assert resp.status_code == 201, resp.json
-        assert parse_qs(urlparse(resp.json['review_form_url']).query) == {'customfield_99999': [CONSUMER_PROJECT]}
-    with portal_config(portal, JIRA_PROJECT_UUID_FIELD=''):
+        assert parse_qs(urlparse(resp.json['review_form_url']).query) == {
+            'customfield_99999': [CONSUMER_PROJECT], 'customfield_99998': ['Service - Echo']}
+    with portal_config(portal, JIRA_PROJECT_NAME_FIELD=''):
+        page = owner.get('/register_service/success/field-from-settings').get_data(as_text=True)
+        assert '?customfield_10058=' in page and 'customfield_10059' not in page
+    with portal_config(portal, JIRA_PROJECT_UUID_FIELD='', JIRA_PROJECT_NAME_FIELD=''):
         page = owner.get('/register_service/success/field-from-settings').get_data(as_text=True)
         # No field ID: the plain form, and the UUID still shown to copy
         assert f'href="{portal.config["WEB_SERVICE_REVIEW_URL"]}"' in page
         assert f'data-copy="{CONSUMER_PROJECT}"' in page
+
+
+def test_review_text_says_whether_the_service_is_new_or_updated(portal, service):
+    """Form 134 asks whether a review is of a new service or an update of one: the
+    review text answers it. An edit that sends a service back to review is an update."""
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    reg = {'service_name': 'new-or-update', 'hosting': 'public', 'web_interface': True,
+           'link_url': 'https://example.org/first', 'access_project_ids': [CONSUMER_PROJECT]}
+    assert owner.post('/api/register_service', json=reg).status_code == 201
+    page = owner.get('/register_service/success/new-or-update').get_data(as_text=True)
+    assert 'Security review: ' in page and 'This request is for: Review of a new service' in page
+    resp = owner.post('/api/update_service', json=dict(reg, link_url='https://example.org/moved'))
+    assert resp.status_code == 200, resp.json
+    page = owner.get('/my_services').get_data(as_text=True)
+    assert 'This request is for: Update of an existing service' in page
+    assert 'Security review (update): ' in page and 'https://example.org/moved' in page

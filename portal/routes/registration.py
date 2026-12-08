@@ -84,15 +84,18 @@ def _service_using_project(project, service=None):
 
 
 def _used_projects(service=None):
-    """{project uuid: service name} for the service projects the user owns that already
-    have a service (other than `service`): the form offers them greyed out."""
+    """{project uuid: {title, name, mine}} for the service projects the user owns that
+    already have a service (other than `service`). Registering, the form offers them
+    for updating that service instead; editing, it shows them greyed out."""
     used = {}
     if not current_app.config['ONE_SERVICE_PER_PROJECT']:
         return used
+    me = session['portal_user']['id']
     for p in _owned_service_projects():
         other = _service_using_project(p['uuid'], service)
         if other:
-            used[p['uuid']] = other.display_name
+            used[p['uuid']] = {'title': other.display_name, 'name': other.name,
+                               'mine': other.owner_id == me and other.status != 'retired'}
     return used
 
 
@@ -298,6 +301,8 @@ def _apply_service_input(service, data):
     if needs_review:
         service.status = 'pending'
         service.review_ticket = None
+        # The help desk form asks whether this is a new service or an update of one
+        service.review_is_update = before is not None
     return None, needs_review
 
 
@@ -324,7 +329,8 @@ def _form_answers(service):
     widgets = json.loads(service.canvas_json) if service.canvas_json else []
     public = service.hosting != 'fabnet'
     lines = [
-        "This request is for: Security review of a service",
+        "This request is for: " + ("Update of an existing service" if service.review_is_update
+                                   else "Review of a new service"),
         f"Name: {service.display_name}",
         "Where it runs: " + ("At a public address" if public else "On FABRIC nodes over FABnet"),
         "Own web interface: " + ("Yes" if service.auth_mode == 'link' else "No"),
@@ -362,7 +368,7 @@ def _review_text(service):
                     f"Admins add it to the Marketplace once reviewed: {base}/admin",
                 ]))
     if service.status == 'pending':
-        return (f"Security review: {service.display_name}",
+        return (f"Security review{' (update)' if service.review_is_update else ''}: {service.display_name}",
                 "\n".join([
                     *_form_answers(service),
                     "",
@@ -387,16 +393,18 @@ def _file_review(service):
 
 def review_form_url(service):
     """The help desk form for the review a service needs now, its Service Project UUID
-    field filled in from the link. The form's other questions cannot be filled from a
+    and Name fields filled in from the link. The form's other questions cannot be filled from a
     link: the owner copies the review text (review_text) into them. None when it needs
     no review or the portal files reviews itself."""
     form = current_app.config['WEB_SERVICE_REVIEW_URL']
     if not form or jira_client.enabled() or not _review_text(service):
         return None
-    field = current_app.config['JIRA_PROJECT_UUID_FIELD']
-    if not field or not service.access_project_id:
+    fields = {current_app.config['JIRA_PROJECT_UUID_FIELD']: service.access_project_id,
+              current_app.config['JIRA_PROJECT_NAME_FIELD']: service.access_project_name}
+    fields = {field: value for field, value in fields.items() if field and value}
+    if not fields:
         return form
-    return f"{form}{'&' if '?' in form else '?'}{urlencode({field: service.access_project_id})}"
+    return f"{form}{'&' if '?' in form else '?'}{urlencode(fields)}"
 
 
 def review_text(service):
@@ -426,13 +434,12 @@ def _template_for(service):
 @registration_bp.route('/register_service')
 @author_page
 def register_service_page():
-    # Without a service project that can take a new service there is nothing to fill
-    # in: show how to request one instead of the form (admins too)
-    used = _used_projects()
-    owned = _owned_service_projects()
-    if not [p for p in owned if p['uuid'] not in used]:
-        return render_template('not_author.html', all_used=bool(owned)), 403
-    return render_template('register_service.html', used_projects=used)
+    # Without a service project there is nothing to fill in: show how to request one
+    # instead of the form (admins too). Projects that have a service are offered for
+    # updating it.
+    if not _owned_service_projects():
+        return render_template('not_author.html'), 403
+    return render_template('register_service.html', used_projects=_used_projects())
 
 
 @registration_bp.route('/api/register_service', methods=['POST'])
