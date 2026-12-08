@@ -1610,6 +1610,9 @@ def test_a_service_has_one_project_which_must_be_the_authors_own(portal, service
     # The form offers the service projects the author owns, by name
     page = client.get('/register_service').get_data(as_text=True)
     assert 'id="svc-project"' in page and 'Service - Echo' in page
+    # Links out of the form open a new tab, so leaving never asks about unsaved changes
+    links = re.findall(r'<a [^>]*>', page[page.index('<main'):page.index('</main>')])
+    assert links and all('target="_blank"' in link for link in links), links
 
     # A member who is not an owner of the project cannot register under it,
     # and the form does not offer it
