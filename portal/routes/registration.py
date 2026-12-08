@@ -317,17 +317,29 @@ def _commit_service():
         return False
 
 
-def _where(service):
-    """Where a service runs, for its security review."""
-    if service.hosting == 'fabnet':
-        nodes = json.loads(service.nodes_json) if service.nodes_json else []
-        return ["Where it runs: FABRIC nodes over FABnet (reached through the Marketplace gateway)"] + [
-            f"  Node {n['name']}: {n['ipv6']} port {n['port']}" for n in nodes]
-    if service.auth_mode == 'link':
-        return ["Where it runs: a public address, with its own web interface (users open it directly)",
-                f"  Web address: {service.link_url}"]
-    return ["Where it runs: a public address, without a web interface (the portal calls its API directly)",
-            f"  API address: {service.link_url}"]
+def _form_answers(service):
+    """A service's answers to help desk form 134, in the form's order and wording, so
+    its owner can copy each one into the matching question."""
+    nodes = json.loads(service.nodes_json) if service.nodes_json else []
+    widgets = json.loads(service.canvas_json) if service.canvas_json else []
+    public = service.hosting != 'fabnet'
+    lines = [
+        "This request is for: Security review of a service",
+        f"Name: {service.display_name}",
+        "Where it runs: " + ("At a public address" if public else "On FABRIC nodes over FABnet"),
+        "Own web interface: " + ("Yes" if service.auth_mode == 'link' else "No"),
+    ]
+    if public:
+        lines.append(f"Address: {service.link_url}")
+    lines += [
+        f"Short Description: {service.description or '-'}",
+        f"Long Description: {service.details or '-'}",
+        "Nodes and endpoints:" + ("" if nodes or widgets else " -"),
+        *[f"  Node {n['name']}: {n['ipv6']} port {n['port']}" for n in nodes],
+        *[f"  Endpoint: {w.get('method')} {w.get('endpoint')}" for w in widgets],
+        "Access requests by email: " + ("Yes" if service.allow_owner_email else "No"),
+    ]
+    return lines
 
 
 def _review_text(service):
@@ -350,16 +362,12 @@ def _review_text(service):
                     f"Admins add it to the Marketplace once reviewed: {base}/admin",
                 ]))
     if service.status == 'pending':
-        widgets = json.loads(service.canvas_json) if service.canvas_json else []
         return (f"Security review: {service.display_name}",
                 "\n".join([
-                    "Security review of a service on the FABRIC Service Marketplace.",
-                    f"Service: {service.display_name} ({service.name})",
-                    f"Description: {service.description or '-'}",
+                    *_form_answers(service),
+                    "",
                     f"Service project: {project}",
                     f"Requested by: {requester}",
-                    *_where(service),
-                    *[f"  Endpoint: {w.get('method')} {w.get('endpoint')}" for w in widgets],
                     f"Marketplace page: {base}/available_services/{service.name}",
                     f"Admins approve it once reviewed: {base}/admin",
                 ]))

@@ -723,6 +723,11 @@ def test_public_web_interface_is_registered_pending_then_approved(portal, servic
     page = owner.get('/register_service/success/direct-link').get_data(as_text=True)
     assert f'href="{form}"' in page and 'id="review-text"' in page
     assert 'Security review: direct-link' in page and 'https://example.org/direct' in page
+    # in the form's own questions and answers
+    for answer in ('This request is for: Security review of a service',
+                   'Where it runs: At a public address', 'Own web interface: Yes',
+                   'Address: https://example.org/direct', 'Access requests by email: No'):
+        assert answer in page
     assert f'data-copy="{CONSUMER_PROJECT}"' in page and 'id="copy-review-text"' in page
     assert 'Copy review text' in owner.get('/my_services').get_data(as_text=True)
 
@@ -1888,6 +1893,8 @@ def test_fabnet_review_is_filed_with_node_and_endpoint(portal, fabric_uis):
     description = filed[-1]['requestFieldValues']['description']
     assert 'Node compute-1: ::1 port 8765' in description
     assert 'Endpoint: POST /api/measure' in description
+    assert 'Where it runs: On FABRIC nodes over FABnet' in description
+    assert 'Own web interface: No' in description and 'Address:' not in description
 
 
 def test_one_service_per_project_holds_under_concurrent_registrations(portal, monkeypatch):
