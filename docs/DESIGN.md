@@ -305,6 +305,9 @@ column is left in place, unused.
 
 ## 6. Authentication and Access
 
+For service owners, and for the token's claims and the check in other languages,
+see [AUTHENTICATION.md](AUTHENTICATION.md).
+
 There is **one login** for everyone, reached in one of two ways (`portal/routes/auth.py`).
 Both ask FABRIC UIS (`FABRIC_UIS_URL`) who the user is and build the same identity
 `{uuid, name, email, project_ids, service_projects}`:
@@ -460,6 +463,7 @@ tailored to the widget config:
 - Four marked parts: setup (keep), `GET /health` returning `{"status": "ok"}` without a token (keep), the FABRIC token check (optional), and the endpoints (fill in, marked `>>> FILL IN <<<`).
 - `require_auth`: with `CHECK_FABRIC_TOKEN = True` (default) it calls `check_fabric_token`; with `False` it lets requests through.
 - `check_fabric_token(authorization)` checks a token on the node, without sending it anywhere. `fabric_user` verifies its RS256 signature with the Credential Manager's public keys (`FABRIC_CREDMGR_URL/credmgr/certs`, fetched with PyJWT's `PyJWKClient` and read again every hour, so a withdrawn key stops being accepted) and its expiry; then the `scope` claim must be `service`, and the `projects` claim must name one of the service's allowed projects (filled in as `ALLOWED_PROJECTS`) as a project of type `service`. It returns the user (`uuid`, `name` from the claims), or the status and message to refuse with: 401 for a missing, invalid, expired or non-service token, 403 for a user outside the project, 503 when the keys cannot be fetched.
+- `iss` and `aud` are not required by default (they are CILogon's values, set by the deployment's configuration); `FABRIC_TOKEN_ISSUER` and `FABRIC_TOKEN_AUDIENCE` pin them. The algorithm is fixed to RS256 and never read from the token.
 - Why not ask FABRIC about each token, as the portal does at login? The node needs one answer, "is this a valid service token for my project", and the token carries it. Checking locally needs no call per request and verifies the signature on the node. The price: a token says what was true when it was issued, so a user removed from the project, or a revoked token, is accepted until the token expires. The portal keeps asking the user service, because it needs every project of a user, and whether they own it, as it is now.
 - `/health` can't be used as a widget endpoint (registration refuses it).
 - A `caller()` helper (verified user with the check on; the portal's `X-Fabric-User-*` headers, marked `verified: false`, with it off); one route per widget with the configured method (`@app.route('/api/service_config', methods=['GET'])`); each input field read from `request.args` (GET) or the JSON body (POST); the configured output fields returned as `"TODO"` placeholders, or `{"status": "ok", "caller": ...}` if none; `app.run(host='::', port=<first node's port>)`.

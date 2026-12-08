@@ -338,7 +338,7 @@ the service's project before forwarding a request. But the node's
 FABnet address can be reached from any FABRIC slice, and direct callers skip
 the portal.
 
-**How a token is checked.** The app does not ask FABRIC about each token. It
+**How a token is checked** (more in [AUTHENTICATION.md](AUTHENTICATION.md)). The app does not ask FABRIC about each token. It
 fetches the public keys of FABRIC's Credential Manager once
 (`https://cm.fabric-testbed.net/credmgr/certs`, set with `FABRIC_CREDMGR_URL`)
 and then checks every token itself:
@@ -347,6 +347,10 @@ and then checks every token itself:
 2. its `scope` is `service` (a `resource` token can create and delete slices as
    the user, so it must never be sent to a service);
 3. its `projects` name one of the allowed projects, as a project of type `service`.
+
+To also require the issuer and audience your FABRIC deployment's tokens carry,
+set `FABRIC_TOKEN_ISSUER` and `FABRIC_TOKEN_AUDIENCE`
+([AUTHENTICATION.md](AUTHENTICATION.md#issuer-and-audience)).
 
 The token never leaves the node. The node needs outbound HTTPS to the
 Credential Manager for the keys (they are read again every hour, so a withdrawn key stops being accepted); without it the app

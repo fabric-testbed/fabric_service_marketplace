@@ -11,6 +11,8 @@ git clone https://github.com/fabric-testbed/fabric_service_marketplace.git
 ```
 
 **To deploy, follow [docs/SETUP.md](docs/SETUP.md).** Design: [docs/DESIGN.md](docs/DESIGN.md).
+How users are identified and how a service checks a FABRIC token:
+[docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
 
 ## What runs where
 
@@ -49,7 +51,7 @@ portal only lists them and links to them.
 | `gateway/` | FABRIC VM: FABNetv4Ext public IP + FABnetv6 + FABNetv4 | `gateway/gateway.env` | `sudo bash deploy.sh` |
 | `service_node/` | Service authors' slice VMs | env vars (see the example) | `python3 example_app.py` (or the generated `app.py`) |
 | `tests/` | Your laptop | — | `python -m pytest tests` |
-| `docs/` | — | — | `SETUP.md` (deploy steps), `DESIGN.md` |
+| `docs/` | — | — | `SETUP.md` (deploy steps), `DESIGN.md`, `AUTHENTICATION.md` (FABRIC sign-in and tokens) |
 
 ## The two config files
 
@@ -161,6 +163,9 @@ they are now.
 Tokens are kept server-side (`user_tokens` and `service_tokens` tables, deleted
 at logout). The login cookie goes only to FABRIC's user service and Credential
 Manager, never to a service node.
+
+The whole picture, with the token's claims and how to check one in any
+language: [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
 
 Setting up the sign-in (vouch-proxy, `PORTAL_LOGIN_URL`):
 [docs/SETUP.md, section 4](docs/SETUP.md#4-sign-in-with-fabric). Until then the
