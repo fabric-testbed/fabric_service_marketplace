@@ -33,7 +33,7 @@ ENDPOINT_RE = re.compile(r'^/[A-Za-z0-9_\-./]+$')
 # and keys in the generated app, and parameter names in the calls to the service
 FIELD_NAME_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,49}$')
 COLOR_RE = re.compile(r'^#[0-9A-Fa-f]{6}$')
-MAX_DESCRIPTION_LENGTH = 200
+MAX_DESCRIPTION_LENGTH = 600
 MAX_LABEL_LENGTH = 200       # labels and help texts of a widget
 MAX_INSTRUCTIONS_LENGTH = 2000
 MAX_FIELDS = 30              # input fields, and results, of a widget
