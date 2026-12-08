@@ -1,10 +1,11 @@
 # FABRIC Service Marketplace
 
 Lets FABRIC researchers publish services, and lets other FABRIC users find and
-use them. A service either runs on the author's slice nodes (reached over
-FABnetv6 or FABNetv4 through the gateway) or is an existing website the portal
-links to, listed once an admin has approved it. Every service belongs to one
-FABRIC service project, and only an owner of that project can register it.
+use them. A service runs on the author's slice nodes (reached over FABnetv6 or
+FABNetv4 through the gateway) or at a public address: an API the portal calls,
+or a website the portal links to. Every service belongs to one FABRIC service
+project, is registered and managed by the owners of that project, and is listed
+once an admin has approved its security review.
 
 ```bash
 git clone https://github.com/fabric-testbed/fabric_service_marketplace.git
@@ -80,17 +81,26 @@ URL, TLS cert, IP allowlist and secret in one call.
    or at a public address (public IP or DNS name). And: **does it have its own
    web interface?** There are no service types; the form shows the fields that
    follow from these answers (below).
-3. **Details:** name, description, and the nodes or public address; the widget
-   and Flask app for every service without a public web interface.
+3. **Details:** name and description; for every service without a public web
+   interface, the form users fill in on its page (step 4) and the generated
+   Flask app (step 5).
+
+Every owner of the service's project can edit or delete it afterwards, not only
+the one who registered it.
 
 **Every service gets a security review**, wherever it runs. Submitting the form
 saves the service as *Waiting for security review* and opens the FABRIC help
-desk form 134 (a new service, or an update of one) with the service project filled in; the owner copies the review
-text the portal shows into it (or the portal files the review itself, with a help desk account: `PORTAL_JIRA_USER`,
-`PORTAL_JIRA_API_TOKEN`). An admin approves it on the Admin page, and only then
-is it listed and usable. Changing where an approved service runs (nodes, ports
-or address) or its widget's endpoint or method sends it for review again; other edits are saved at once. Services
-that were already listed before reviews covered every service stay listed.
+desk form 134 (a new service, or an update of one) with the service project
+filled in; the owner copies the review text the portal shows into it. (With a
+help desk account, `PORTAL_JIRA_USER` and `PORTAL_JIRA_API_TOKEN`, the portal
+files the review itself.) An admin approves it on the Admin page, and only then
+is it listed and usable.
+
+Changing where an approved service runs (nodes, ports or address) or the
+endpoint or method it is called with sends it for review again: the portal asks
+first, because the service is off the list until it is approved. Other edits
+are saved at once. Services that were listed before reviews covered every
+service stay listed.
 
 ## Where a service runs
 
@@ -101,7 +111,7 @@ that were already listed before reviews covered every service stay listed.
 | Who checks the user | the portal (login and service project membership); optionally also the app (checks the token with FABRIC, on by default) | same | the portal shows the link to members of the service project; the website checks FABRIC sign-in itself |
 | App receives | `Authorization: Bearer <user's FABRIC service token>` + `X-Fabric-User-Uuid/Name` | same, over HTTPS only | — |
 | Author runs | the generated `app.py`, `service_node/example_app.py`, or their own API (any path) | the same, served over HTTPS | nothing |
-| Health check | `GET /health` on each node, through the gateway | `GET <address>/health`, directly | — |
+| Health check (once approved) | `GET /health` on each node, through the gateway | `GET <address>/health`, directly | — |
 
 Browser cookies and headers never reach the node.
 
@@ -174,6 +184,7 @@ The tests run without FABRIC. They start the real gateway as a separate
 process, a stand-in for FABRIC's user service (`tests/fabric_uis_standin.py`,
 which issues realistic service and resource tokens), and the portal, then run
 node apps on `[::1]`: a header-echo node, the example app, and freshly
-generated apps (GET and POST). They cover both kinds of service end to end,
-direct calls to nodes with valid, forged and resource tokens, the gateway's
-security checks, and upgrading old databases.
+generated apps (GET and POST). They cover FABnet services, public APIs and
+public websites end to end, the security review and its approval, direct calls
+to nodes with valid, forged and resource tokens, the gateway's security checks,
+and upgrading old databases.
