@@ -1,9 +1,9 @@
 """
 Is each service's app running? Every PORTAL_HEALTH_CHECK_SECONDS (default 60)
 a background thread asks every node of every listed FABnet service for GET /health,
-through the gateway, and every listed public API for GET <its address>/health, directly.
-A node is up when it answers 200. A service is Active when at least one of its
-nodes is up, otherwise Inactive. Services with their own web interface aren't checked.
+through the gateway. A node is up when it answers 200. A service is Active when at
+least one of its nodes is up, otherwise Inactive. Public services (the portal only
+links to them) aren't checked.
 
 Results are kept in memory; pages read them without waiting. A node not checked
 yet (e.g. just registered) is checked on the spot.
@@ -13,24 +13,20 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import gateway_client
-import public_client
 
 CHECK_TIMEOUT = 3   # seconds to wait for one node's /health
-_results = {}       # (ipv6, port) or public base address -> True/False
+_results = {}       # (ipv6, port) -> True/False
 _lock = threading.Lock()
 _started = False
 _stop = threading.Event()
 
 
 def service_nodes(service):
-    """[(ipv6, port), ...] for a FABnet service, [base address] for a public API;
-    [] for a service with its own web interface, and for one that is not listed
-    (waiting for its security review, rejected or retired): neither the portal nor
-    the gateway calls an address nobody reviewed."""
-    if service.auth_mode == 'link' or service.status != 'active':
+    """[(ipv6, port), ...] for a FABnet service; [] for a public service, and for one
+    that is not listed (waiting for its security review, rejected or retired): the
+    gateway does not call an address nobody reviewed."""
+    if service.auth_mode == 'link' or service.hosting == 'public' or service.status != 'active':
         return []
-    if service.hosting == 'public':
-        return [service.link_url] if service.link_url else []
     if service.nodes_json:
         return [(n['ipv6'], int(n['port'])) for n in json.loads(service.nodes_json)]
     if service.node_ipv6 and service.node_port:
@@ -41,12 +37,9 @@ def service_nodes(service):
 def _check_node(app, node):
     with app.app_context():
         try:
-            if isinstance(node, str):
-                resp = public_client.call(node, 'GET', '/health', timeout=CHECK_TIMEOUT)
-            else:
-                resp = gateway_client.relay('GET', node[0], node[1], '/health', timeout=CHECK_TIMEOUT)
+            resp = gateway_client.relay('GET', node[0], node[1], '/health', timeout=CHECK_TIMEOUT)
             up = resp.status_code == 200
-        except (gateway_client.GatewayError, public_client.PublicServiceError):
+        except gateway_client.GatewayError:
             up = False
     with _lock:
         _results[node] = up

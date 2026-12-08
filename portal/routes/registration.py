@@ -12,9 +12,8 @@ import jira_client
 from access import author_page, author_api, manages_service
 from sqlalchemy.exc import IntegrityError
 
-import public_client
 from models import Service, ServiceProjectClaim, User, SERVICE_AUTH_MODES, SERVICE_HOSTINGS, db
-from template_generator import generate_flask_template
+from template_generator import generate_flask_template, generate_auth_snippet
 
 registration_bp = Blueprint('registration', __name__)
 
@@ -248,11 +247,23 @@ def _validate_nodes(nodes):
     return None
 
 
-def _validate_public_address(url, api):
-    """A public service's address: the web address users open, or (`api`) the base
-    address the portal calls with the user's token. HTTPS only: users sign in with
-    FABRIC there, or their FABRIC token is sent to it. Its host is a DNS name or a
-    public IP address, never a FABnet or private one."""
+def address_problem(ip):
+    """Why this address (an ip_address) cannot be a public service's, or None."""
+    networks = [ipaddress.ip_network(v.strip(), strict=False)
+                for v in current_app.config['SERVICE_NODE_NETWORK'].split(',') if v.strip()]
+    if any(ip.version == net.version and ip in net for net in networks):
+        return f"{ip} is a FABnet address: choose \"On FABRIC nodes\" for a service on FABnet."
+    if current_app.config['PUBLIC_SERVICE_ALLOW_PRIVATE']:
+        return None   # development and tests only
+    if not ip.is_global:
+        return f"{ip} is not a public address."
+    return None
+
+
+def _validate_public_address(url, api=False):
+    """A public service's address, which users open: HTTPS only (they send their FABRIC
+    token to it, or sign in there). Its host is a DNS name or a public IP address,
+    never a FABnet or private one. (`api` is kept for callers; it changes nothing.)"""
     def bad(message):
         return FieldError(message, 'link_url')
     if not isinstance(url, str) or len(url) > 500:
@@ -260,11 +271,8 @@ def _validate_public_address(url, api):
     parsed = urlparse(url)
     if parsed.scheme != 'https' and not (
             parsed.scheme == 'http' and current_app.config['PUBLIC_SERVICE_ALLOW_PRIVATE']):
-        if api:
-            return bad("Enter the address of your service's API, starting with https:// (the portal "
-                       "sends users' FABRIC tokens to it), e.g. https://api.example.org:8443")
-        return bad("Enter the service's web address, starting with https:// (users sign in "
-                   "there with their FABRIC account).")
+        return bad("Enter the service's address, starting with https:// (users send their "
+                   "FABRIC token to it, or sign in there).")
     try:
         port, host = parsed.port, parsed.hostname
     except ValueError:
@@ -273,32 +281,26 @@ def _validate_public_address(url, api):
         return bad("Enter the service's web address, starting with https://")
     if parsed.username or parsed.password:
         return bad("The address cannot contain a user name or password.")
-    if api and (parsed.query or parsed.fragment):
-        return bad("Give the base address only, without ? or #: the endpoint goes in the widget.")
     try:
         ip = ipaddress.ip_address(host.strip('[]'))
     except ValueError:
-        return None   # a DNS name: checked again on every call (public_client)
-    problem = public_client.address_problem(ip)
+        return None   # a DNS name
+    problem = address_problem(ip)
     return bad(problem) if problem else None
 
 
 def _input_mode(data):
-    """(hosting, auth_mode, error) from the form: where the service runs, and whether it
-    has a web interface of its own. Only a public one can be opened directly; on FABnet
-    (which browsers cannot reach) users call it through its page here."""
+    """(hosting, auth_mode, error) from the form: where the service runs. A public
+    service is opened by its users directly, so the portal only links to it ('link').
+    On FABnet, which browsers cannot reach, users call it through its page here
+    ('fabric_token'), through the gateway."""
     auth_mode = data.get('auth_mode')
     if auth_mode is not None and auth_mode not in SERVICE_AUTH_MODES:
         return None, None, "Unknown access mode."
     hosting = data.get('hosting') or ('public' if auth_mode == 'link' else 'fabnet')
     if hosting not in SERVICE_HOSTINGS:
         return None, None, FieldError("Choose where the service runs: on FABRIC nodes or at a public address.")
-    web_interface = data.get('web_interface')
-    if web_interface is None:
-        web_interface = auth_mode == 'link'
-    if hosting == 'public' and web_interface is True:
-        return hosting, 'link', None
-    return hosting, 'fabric_token', None
+    return hosting, ('link' if hosting == 'public' else 'fabric_token'), None
 
 
 def _location(service):
@@ -343,18 +345,21 @@ def _apply_service_input(service, data):
         return FieldError("The icon color must look like #3B82F6."), False
     title = title.strip()
     before = _location(service) if service.id is not None else None
+    checked_tokens = service.fabric_auth is True   # as it was reviewed
 
     access_project_ids = data.get('access_project_ids') or []
     widgets = data.get('widgets') or []
     nodes = data.get('nodes') or []
     url = data.get('link_url') or ''
     url = url.strip() if isinstance(url, str) else url
-    if auth_mode == 'link':
+    # Does the service check its users' FABRIC tokens itself? (No: its owner is given
+    # the code to add.) Asked of every service; an older client may not send it.
+    fabric_auth = data.get('fabric_auth')
+    if fabric_auth is not None and not isinstance(fabric_auth, bool):
+        return FieldError("Say whether the service checks FABRIC tokens itself.", 'fabric_auth'), False
+    if hosting == 'public':
         error = (_validate_projects(access_project_ids, service)
-                 or _validate_public_address(url, api=False))
-    elif hosting == 'public':
-        error = (_validate_projects(access_project_ids, service)
-                 or _validate_public_address(url, api=True) or _validate_widgets(widgets))
+                 or _validate_public_address(url))
     else:
         error = (_validate_projects(access_project_ids, service)
                  or _validate_widgets(widgets) or _validate_nodes(nodes))
@@ -369,11 +374,13 @@ def _apply_service_input(service, data):
         service.node_port = int(nodes[0]['port'])
         service.nodes_json = json.dumps(nodes)
     else:
-        service.link_url = url.rstrip('/') if auth_mode == 'fabric_token' else url
+        service.link_url = url
         service.node_ipv6 = service.node_port = service.nodes_json = None
     service.canvas_json = json.dumps(widgets if auth_mode == 'fabric_token' else [])
     service.hosting = hosting
     service.auth_mode = auth_mode
+    if fabric_auth is not None:
+        service.fabric_auth = fabric_auth
     service.title = title or None
     service.allow_owner_email = data.get('allow_owner_email') is True
     service.description = description.strip()
@@ -381,8 +388,12 @@ def _apply_service_input(service, data):
     service.icon_color = icon_color
 
     # A retired one stays retired (only an admin restores it; update_service refuses it)
+    # Saying that a service reviewed as checking FABRIC tokens no longer does is a
+    # change of what was reviewed, like a change of where it runs. (The other way,
+    # "it checks them now", is not: nothing was approved without the check in place.)
     needs_review = service.status != 'retired' and (
-        before is None or service.status == 'rejected' or _location(service) != before)
+        before is None or service.status == 'rejected' or _location(service) != before
+        or (checked_tokens and service.fabric_auth is False))
     if needs_review:
         service.status = 'pending'
         service.review_ticket = None
@@ -393,7 +404,8 @@ def _apply_service_input(service, data):
 
 RETIRED = "This service was retired by an admin and cannot be changed. Ask an admin to restore it."
 
-REVIEW_AGAIN = ("This changes where the service runs or which endpoint is called, so it needs a new "
+REVIEW_AGAIN = ("This changes where the service runs, which endpoint is called, or whether it checks "
+                "FABRIC tokens, so it needs a new "
                 "security review: the service is taken off the list, and cannot be used, until an "
                 "admin approves it again.")
 
@@ -461,6 +473,10 @@ def _review_text(service):
                 "\n".join([
                     *_form_answers(service),
                     "",
+                    *([] if service.fabric_auth is None else [
+                        "Checks its users' FABRIC tokens itself: " + (
+                            "Yes" if service.fabric_auth
+                            else "No (its owner was given the code to add; check that it is in place)")]),
                     f"Service project: {project}",
                     f"Requested by: {requester}",
                     f"Marketplace page: {base}/available_services/{service.name}",
@@ -508,16 +524,23 @@ def _review_form_helper():
     return {'review_form_url': review_form_url, 'review_text': review_text}
 
 
+def _allowed_project_ids(service):
+    return (json.loads(service.access_project_ids_json)
+            if service.access_project_ids_json else [service.access_project_id])
+
+
 def _template_for(service):
-    """The Flask app the author runs, or None for a service with its own web interface."""
-    if service.auth_mode == 'link':
+    """The code its owner adds: for a public service that does not check FABRIC tokens
+    yet, the token check to put in it; for a FABnet service, the Flask app to run on
+    its nodes. None when there is nothing to add: the service checks tokens itself."""
+    if service.hosting == 'public':
+        return generate_auth_snippet(_allowed_project_ids(service)) if service.fabric_auth is False else None
+    if service.fabric_auth:
         return None
     nodes = json.loads(service.nodes_json) if service.nodes_json else []
     port = nodes[0]['port'] if nodes else (service.node_port or 8080)
-    projects = (json.loads(service.access_project_ids_json)
-                if service.access_project_ids_json else [service.access_project_id])
     return generate_flask_template(json.loads(service.canvas_json), port,
-                                   allowed_projects=projects, public=service.hosting == 'public')
+                                   allowed_projects=_allowed_project_ids(service))
 
 
 @registration_bp.route('/register_service')
@@ -601,19 +624,21 @@ def _send_for_review(service):
 def preview_template():
     """Generate a Flask template preview without saving anything."""
     data = request.json or {}
-    if _input_mode(data)[1] != 'fabric_token':
-        return jsonify({"template": None}), 200
+    projects = data.get('access_project_ids') or []
+    if not (isinstance(projects, list) and all(isinstance(p, str) for p in projects)):
+        return jsonify({"error": "Unknown project."}), 400
+    if _input_mode(data)[0] == 'public':
+        # A public service is not called by the portal: the code is the token check
+        return jsonify({"template": generate_auth_snippet(projects)}), 200
     try:
         port = int(data.get('port', 8080))
     except (TypeError, ValueError):
         port = 8080
     try:
-        widgets, projects = data.get('widgets') or [], data.get('access_project_ids') or []
-        if _validate_widgets(widgets) or not (isinstance(projects, list)
-                                              and all(isinstance(p, str) for p in projects)):
-            return jsonify({"error": str(_validate_widgets(widgets) or "Unknown project.")}), 400
-        template = generate_flask_template(widgets, port, allowed_projects=projects,
-                                           public=_input_mode(data)[0] == 'public')
+        widgets = data.get('widgets') or []
+        if _validate_widgets(widgets):
+            return jsonify({"error": str(_validate_widgets(widgets))}), 400
+        template = generate_flask_template(widgets, port, allowed_projects=projects)
         return jsonify({"template": template}), 200
     except Exception:
         return jsonify({"error": "Failed to generate template"}), 500
@@ -641,6 +666,7 @@ def edit_service_page(service_name):
         'icon_color': service.icon_color or '#3B82F6',
         'auth_mode': service.auth_mode,
         'hosting': service.hosting,
+        'fabric_auth': service.fabric_auth,
         'link_url': service.link_url or '',
         'status': service.status,
         'review_ticket': service.review_ticket or '',

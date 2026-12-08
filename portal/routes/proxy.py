@@ -1,14 +1,13 @@
 """
 Widget calls from the browser. The portal checks that the consumer may use the
 service, picks the target node, and hands the request to the gateway
-(gateway_client.relay), which forwards it to the node over FABnet. A public service
-(no web interface of its own) is called directly instead (public_client.call).
+(gateway_client.relay), which forwards it to the node over FABnet.
 
 The node receives Authorization: Bearer <the user's FABRIC service token> plus
 X-Fabric-User-* identity headers, and checks the token with FABRIC itself.
 For a user who signed in with FABRIC, the token is for the service project that
 gives them access to this service, issued by the Credential Manager.
-Website links are not proxied; the portal only links to them.
+Public services are not proxied; the portal only links to them.
 """
 import json
 import time
@@ -17,7 +16,6 @@ from flask import Blueprint, request, jsonify, session, current_app
 
 import credmgr_client
 import gateway_client
-import public_client
 import token_store
 from access import current_user, service_project_for
 from access import can_register
@@ -110,9 +108,7 @@ def widget_proxy(service_name, widget_id):
         return jsonify({"error": "Widget not found"}), 404
 
     # Build the list of allowed nodes for this service
-    if service.hosting == 'public':
-        allowed_nodes = []   # called at its public address, below
-    elif service.nodes_json:
+    if service.nodes_json:
         allowed_nodes = json.loads(service.nodes_json)
     elif service.node_ipv6 and service.node_port:
         allowed_nodes = [{"ipv6": service.node_ipv6, "port": service.node_port}]
@@ -158,23 +154,18 @@ def widget_proxy(service_name, widget_id):
     consumer_info = session[session_key]
     resp = None
     try:
-        if service.hosting == 'public':
-            resp = public_client.call(
-                service.link_url, widget['method'], widget['endpoint'], params=forward_params,
-                json_body=json_body, bearer_token=bearer_token, user=consumer_info)
-        else:
-            resp = gateway_client.relay(
-                method=widget['method'],
-                node_ipv6=target_ipv6,
-                node_port=target_port,
-                endpoint=widget['endpoint'],
-                params=forward_params,
-                json_body=json_body,
-                bearer_token=bearer_token,
-                user=consumer_info,
-            )
+        resp = gateway_client.relay(
+            method=widget['method'],
+            node_ipv6=target_ipv6,
+            node_port=target_port,
+            endpoint=widget['endpoint'],
+            params=forward_params,
+            json_body=json_body,
+            bearer_token=bearer_token,
+            user=consumer_info,
+        )
         response_status = resp.status_code
-    except (gateway_client.GatewayError, public_client.PublicServiceError) as e:
+    except gateway_client.GatewayError as e:
         current_app.logger.warning("Widget call to %s failed: %s", service.name, e)
         response_status = 502
 

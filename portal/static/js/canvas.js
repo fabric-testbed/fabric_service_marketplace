@@ -1,31 +1,33 @@
 /**
  * Registration form for /register_service and /edit_service.
  * There are no service types: the owner says where the service runs (FABnet or a
- * public address) and whether it has its own web interface, and the form shows the
- * fields that follow. Every service but a public website gets one Input Form widget
- * and the generated Flask app.
+ * public address) and whether it checks its users' FABRIC tokens itself. A FABnet
+ * service gets one form on its page, called through the gateway; a public one is
+ * only linked to. An owner whose service does not check tokens yet gets the code:
+ * the generated Flask app (FABnet) or the token check on its own (public).
  */
 
 let currentWidget = null;
 
-// ── Where it runs, and whether it has a web interface ──
+// ── Where it runs, and whether it checks FABRIC tokens itself ──
 
 function getHosting() {
     const checked = document.querySelector('input[name="hosting"]:checked');
     return checked ? checked.value : 'fabnet';
 }
 
-// Asked only for a public service: on FABnet users always call it from its page here
-function hasWebInterface() {
-    const checked = document.querySelector('input[name="web-interface"]:checked');
-    return getHosting() === 'public' && !!checked && checked.value === 'yes';
+// Does the service check its users' FABRIC tokens itself? No: its owner gets the
+// code to add (a public service: the token check; on FABnet: the Flask app, which has it)
+function checksFabricTokens() {
+    const checked = document.querySelector('input[name="fabric-auth"]:checked');
+    return !!checked && checked.value === 'yes';
 }
 
-// link: users open a public website; fabric_token: users call it from its page here
-// (through the gateway on FABnet, which browsers cannot reach, or directly at its
-// public address)
+// link: a public service, which users open themselves (the portal only links to it);
+// fabric_token: on FABnet, which browsers cannot reach, users call it from its page
+// here, through the gateway
 function getAuthMode() {
-    return hasWebInterface() ? 'link' : 'fabric_token';
+    return getHosting() === 'public' ? 'link' : 'fabric_token';
 }
 
 function submitLabel() {
@@ -34,33 +36,36 @@ function submitLabel() {
 
 function applyMode() {
     const isPublic = getHosting() === 'public';
-    const isLink = getAuthMode() === 'link';
+    const needsCode = !checksFabricTokens();
     document.getElementById('public-section').classList.toggle('d-none', !isPublic);
     document.getElementById('nodes-section').classList.toggle('d-none', isPublic);
-    for (const id of ['widget-section', 'preview-section']) {
-        document.getElementById(id).classList.toggle('d-none', isLink);
+    // The form on the service's page: FABnet only. The code to add: only if it is needed.
+    document.getElementById('widget-section').classList.toggle('d-none', isPublic);
+    document.getElementById('preview-section').classList.toggle('d-none', !needsCode);
+    document.getElementById('fabric-auth-no-help').textContent = isPublic
+        ? 'You get the token check to add to your service (below, and again after you submit).'
+        : 'You get a small Flask app with the token check to run on your nodes (below, and again ' +
+          'after you submit): it takes the requests and passes them to your service.';
+    document.getElementById('preview-title').textContent = isPublic
+        ? '4. The FABRIC token check to add' : '5. Your Flask app';
+    document.getElementById('preview-help').textContent = isPublic
+        ? 'Add this to your service so that only members of your service project can use it. You get ' +
+          'it again after you submit.'
+        : 'You get this code again after you submit, with the steps to set it up. It changes as you ' +
+          'fill in step 4.';
+    const endpointHelp = document.querySelector('.widget-endpoint-help');
+    if (endpointHelp) {
+        endpointHelp.textContent = needsCode
+            ? 'Keep the default for the generated app, or enter the path your app will answer on.'
+            : "The path of your API that the portal calls, e.g. /v1/measure. It gets the user's FABRIC " +
+              'service token (Authorization: Bearer). Your nodes must also answer GET /health: the portal ' +
+              'uses it to show whether the service is running.';
     }
-    const label = document.getElementById('svc-link-url-label');
-    const input = document.getElementById('svc-link-url');
-    const help = document.getElementById('svc-link-url-help');
-    if (isLink) {
-        label.textContent = 'Web address of the service';
-        input.placeholder = 'https://myservice.example.org';
-        help.textContent = 'Where users open it, starting with https://. The portal lists it and links ' +
-            'to this address; users sign in there with their FABRIC account.';
-    } else {
-        label.textContent = 'Address the portal calls';
-        input.placeholder = 'https://api.example.org:8443';
-        help.textContent = 'The HTTPS address of the Flask app (a DNS name or public IP, with the port ' +
-            'if it is not 443). The endpoint from step 4 is added to it, e.g. …/api/service_config.';
-    }
-    const endpointLabel = document.querySelector('.widget-endpoint-label');
-    if (endpointLabel) endpointLabel.textContent = isPublic ? 'Endpoint of your app' : 'Endpoint on your node';
     document.getElementById('register-btn').textContent = submitLabel();
     schedulePreview();
 }
 
-document.querySelectorAll('input[name="hosting"], input[name="web-interface"]')
+document.querySelectorAll('input[name="hosting"], input[name="fabric-auth"]')
     .forEach(r => r.addEventListener('change', applyMode));
 
 // ── Live preview ──
@@ -78,11 +83,12 @@ async function updatePreview() {
     const statusEl = document.getElementById('preview-status');
     if (!codeEl) return;
 
-    if (getAuthMode() === 'link') return;
-    const collected = collectWidgets();
+    if (checksFabricTokens()) return;   // nothing to add: the preview is hidden
+    const isPublic = getHosting() === 'public';
+    const collected = isPublic ? [] : collectWidgets();
     const validWidgets = collected.filter(w => w.endpoint && w.label);
 
-    if (validWidgets.length === 0) {
+    if (!isPublic && validWidgets.length === 0) {
         codeEl.textContent = 'Fill in step 4 to see the generated Flask code.';
         codeEl.classList.add('text-muted');
         statusEl.textContent = 'Idle';
@@ -102,7 +108,7 @@ async function updatePreview() {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({widgets: validWidgets, port: port,
-                                  hosting: getHosting(), web_interface: hasWebInterface(),
+                                  hosting: getHosting(), fabric_auth: checksFabricTokens(),
                                   auth_mode: getAuthMode(), access_project_ids: previewProjects()})
         });
         const data = await resp.json();
@@ -156,14 +162,10 @@ function createWidgetCard() {
                     <div class="form-text">Shown above the form on the service's page.</div>
                 </div>
                 <div class="col-md-5">
-                    <label class="form-label widget-endpoint-label" for="widget-endpoint">Endpoint on your node</label>
+                    <label class="form-label" for="widget-endpoint">Endpoint on your node</label>
                     <input type="text" class="form-control widget-endpoint" id="widget-endpoint" maxlength="200"
                            value="/api/service_config" placeholder="/api/service_config">
-                    <div class="form-text">Keep the default for the generated app, or enter your existing
-                        API's path (e.g. <code>/v1/measure</code>). Your app must check the user's FABRIC
-                        service token (<code>Authorization: Bearer</code>) and answer
-                        <code>GET /health</code>, as the generated app does: the portal uses
-                        <code>/health</code> to show whether the service is running.</div>
+                    <div class="form-text widget-endpoint-help"></div>
                 </div>
                 <div class="col-md-2">
                     <label class="form-label" for="widget-method">Method</label>
@@ -513,7 +515,10 @@ function loadServiceData(data) {
         }
     }
     document.getElementById(`hosting-${data.hosting || 'fabnet'}`).checked = true;
-    document.getElementById(data.auth_mode === 'link' ? 'web-interface-yes' : 'web-interface-no').checked = true;
+    // Not asked when it was registered: a public service was reviewed as one that signs
+    // its users in; a FABnet one got the generated app
+    const checks = data.fabric_auth == null ? data.hosting === 'public' : data.fabric_auth;
+    document.getElementById(checks ? 'fabric-auth-yes' : 'fabric-auth-no').checked = true;
     applyMode();
 }
 
@@ -700,9 +705,7 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     } else {
         if (!linkUrl) { fieldError(linkInput, "Please enter the service's address."); return; }
         if (!linkUrl.startsWith('https://')) {
-            fieldError(linkInput, authMode === 'link'
-                ? 'The address must start with https://: users sign in there with their FABRIC account.'
-                : 'The address must start with https://: the portal sends users\' FABRIC tokens to it.');
+            fieldError(linkInput, 'The address must start with https://: users send their FABRIC token to it.');
             return;
         }
     }
@@ -744,7 +747,7 @@ document.getElementById('register-btn').addEventListener('click', async () => {
         service_name: serviceName, title, description, details, nodes,
         allow_owner_email: document.getElementById('svc-allow-email').checked,
         access_project_ids: accessProjects, icon_color: iconColor,
-        widgets: collectedWidgets, hosting, web_interface: hasWebInterface(),
+        widgets: collectedWidgets, hosting, fabric_auth: checksFabricTokens(),
         auth_mode: authMode, link_url: linkUrl
     };
     const send = () => fetch(isEdit ? '/api/update_service' : '/api/register_service', {

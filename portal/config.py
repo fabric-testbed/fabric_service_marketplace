@@ -118,11 +118,9 @@ class Config:
     # FABnetv6 and FABNetv4. Keep it the same as the gateway's GATEWAY_ALLOWED_TARGETS.
     SERVICE_NODE_NETWORK = os.environ.get('PORTAL_SERVICE_NODE_NETWORK', '2602:fcfb::/40,10.128.0.0/10')
 
-    # Public services without a web interface of their own: the portal calls them
-    # directly, over HTTPS, and only at public addresses. Allowing private ones (and
-    # plain http) is for development and tests only.
+    # A public service's address must be HTTPS and, if it is an IP address, a public
+    # one. Allowing private ones (and plain http) is for development and tests only.
     PUBLIC_SERVICE_ALLOW_PRIVATE = _bool('PORTAL_PUBLIC_SERVICE_ALLOW_PRIVATE', False)
-    PUBLIC_SERVICE_TLS_VERIFY = _tls_verify(os.environ.get('PORTAL_PUBLIC_SERVICE_TLS_VERIFY', 'true'))
 
     # The gateway that relays widget calls onto FABnetv6
     GATEWAY_URL = os.environ.get('GATEWAY_URL', '').rstrip('/')
