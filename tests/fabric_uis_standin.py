@@ -67,6 +67,9 @@ ISSUED = []
 # this run; its public half is served at /credmgr/certs, where node apps fetch it.
 _KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 _KID = 'test-key'
+# As in a real token: the CILogon issuer and the Credential Manager's client there
+ISSUER = 'https://cilogon.org'
+AUDIENCE = 'cilogon:/client_id/test'
 
 
 def make_token(user_uuid, scope='service', lifetime=3600, project=None, key=None):
@@ -74,7 +77,8 @@ def make_token(user_uuid, scope='service', lifetime=3600, project=None, key=None
     user is in. `key`: sign with another key (a forged token)."""
     user = next((u for u in USERS if u['uuid'] == user_uuid), {})
     projects = [project] if project else user.get('project_ids', [])
-    data = {"uuid": user_uuid, "name": user.get('name'), "email": user.get('email'), "scope": scope,
+    data = {"iss": ISSUER, "aud": AUDIENCE,
+            "uuid": user_uuid, "name": user.get('name'), "email": user.get('email'), "scope": scope,
             "exp": int(time.time()) + lifetime,
             "projects": [{"uuid": p, "name": PROJECTS.get(p, {}).get('name'),
                           "project_type": PROJECTS.get(p, {}).get('project_type', 'research')} for p in projects]}
@@ -88,7 +92,8 @@ def login_cookie(user_uuid, lifetime=3600):
 
 def _user_from_token(token):
     try:
-        data = jwt.decode(token, _KEY.public_key(), algorithms=['RS256'], options={'require': ['exp']})
+        data = jwt.decode(token, _KEY.public_key(), algorithms=['RS256'], audience=AUDIENCE, issuer=ISSUER,
+                          options={'require': ['exp']})
     except (jwt.PyJWTError, ValueError, TypeError):
         return None
     return next((u for u in USERS if u['uuid'] == data.get('uuid')), None)

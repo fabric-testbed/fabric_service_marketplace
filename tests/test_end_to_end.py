@@ -2761,3 +2761,28 @@ def test_node_stops_accepting_a_withdrawn_signing_key(fabric_uis, monkeypatch):
     node._keys.jwk_set_cache.jwk_set_with_timestamp.timestamp -= 3601
     assert node.fabric_user(token) is None                    # read again: the key is gone
     assert node.fabric_user(make_token(CONSUMER, project=CONSUMER_PROJECT))['uuid'] == CONSUMER
+
+
+@pytest.mark.parametrize('pinned, accepted', [
+    ({}, True),
+    ({'FABRIC_TOKEN_ISSUER': fabric_uis_standin.ISSUER, 'FABRIC_TOKEN_AUDIENCE': fabric_uis_standin.AUDIENCE}, True),
+    ({'FABRIC_TOKEN_ISSUER': 'https://elsewhere.example'}, False),
+    ({'FABRIC_TOKEN_AUDIENCE': 'cilogon:/client_id/another'}, False),
+])
+def test_node_can_also_require_the_tokens_issuer_and_audience(fabric_uis, monkeypatch, pinned, accepted):
+    """The signature proves a token is FABRIC's. A node can also be told the issuer and
+    audience its deployment's tokens carry, and then refuses any other."""
+    import importlib.util
+    monkeypatch.setenv('FABRIC_CREDMGR_URL', fabric_uis)
+    monkeypatch.setenv('ALLOWED_PROJECTS', CONSUMER_PROJECT)
+    for name in ('FABRIC_TOKEN_ISSUER', 'FABRIC_TOKEN_AUDIENCE'):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in pinned.items():
+        monkeypatch.setenv(name, value)
+    spec = importlib.util.spec_from_file_location('example_app_pinned', EXAMPLE_APP)
+    node = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(node)
+    user, refused = node.check_fabric_token(f'Bearer {make_token(CONSUMER, project=CONSUMER_PROJECT)}')
+    assert (user is not None) is accepted and (refused is None) is accepted
+    if not accepted:
+        assert refused[0] == 401

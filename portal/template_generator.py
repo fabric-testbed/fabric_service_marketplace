@@ -23,6 +23,11 @@ FABRIC_CREDMGR_URL = os.environ.get("FABRIC_CREDMGR_URL", "https://cm.fabric-tes
 # Only "service" tokens are accepted: a "resource" token can create and delete
 # slices as the user, so users should never send one to a service.
 REQUIRED_SCOPE = "service"
+# The signature is what proves a token is FABRIC's: only the Credential Manager has the
+# key. To also require the issuer and audience the Credential Manager puts in its tokens,
+# set these to the "iss" and "aud" of a token from your FABRIC deployment.
+FABRIC_TOKEN_ISSUER = os.environ.get("FABRIC_TOKEN_ISSUER", "")
+FABRIC_TOKEN_AUDIENCE = os.environ.get("FABRIC_TOKEN_AUDIENCE", "")
 _keys = jwt.PyJWKClient(f"{FABRIC_CREDMGR_URL}/credmgr/certs", cache_keys=False,
                         cache_jwk_set=True, lifespan=3600)
 
@@ -35,7 +40,10 @@ def fabric_user(token):
     try:
         key = _keys.get_signing_key_from_jwt(token)
         claims = jwt.decode(token, key.key, algorithms=["RS256"],
-                            options={"require": ["exp"], "verify_aud": False})
+                            issuer=FABRIC_TOKEN_ISSUER or None,
+                            audience=FABRIC_TOKEN_AUDIENCE or None,
+                            options={"require": ["exp"], "verify_iss": bool(FABRIC_TOKEN_ISSUER),
+                                     "verify_aud": bool(FABRIC_TOKEN_AUDIENCE)})
     except jwt.PyJWKClientConnectionError:
         raise   # the keys could not be fetched: not the token's fault
     except jwt.PyJWTError:
