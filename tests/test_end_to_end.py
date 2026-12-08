@@ -2457,7 +2457,8 @@ def test_unreviewed_nodes_are_not_health_checked(portal, service, node):
 
 @pytest.mark.parametrize('change, field', [
     ({'icon_color': 'red; background: url(https://example.org/x)'}, None),
-    ({'description': 'x' * 201}, 'description'),
+    ({'description': 'x' * 601}, 'description'),
+    ({'description': 'two\nlines'}, 'description'),
     ({'description': {'a': 1}}, 'description'),
     ({'widgets': ['w1']}, 'widget'),
     ({'widgets': 'w1'}, 'widget'),
