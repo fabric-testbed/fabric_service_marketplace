@@ -399,8 +399,8 @@ function showUpdateInstead() {
         `This service project already has a service, ${service.title}. A service project has one ` +
         'service, so you can update it but not register a new one here. ' +
         (service.mine ? 'Changing where it runs or its address sends it for security review again.'
-                      : 'It was registered by another owner of the project: ask them to update it, ' +
-                        'or request a new service project for a new service.');
+                      : 'You cannot update it (it was retired, or belongs to another project first): ' +
+                        'request a new service project for a new service.');
     link.classList.toggle('d-none', !service.mine);
     link.href = `/edit_service/${encodeURIComponent(service.name)}`;
     link.textContent = `Update ${service.title}`;

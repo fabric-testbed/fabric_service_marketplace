@@ -113,12 +113,13 @@ def _used_projects(service=None):
     used = {}
     if not current_app.config['ONE_SERVICE_PER_PROJECT']:
         return used
-    me = session['portal_user']['id']
+    me = session['portal_user']
     for p in _owned_service_projects():
         other = _service_using_project(p['uuid'], service)
         if other:
+            # mine: this user can update it (every owner of its project can, see manages_service)
             used[p['uuid']] = {'title': other.display_name, 'name': other.name,
-                               'mine': other.owner_id == me and other.status != 'retired'}
+                               'mine': manages_service(me, other) and other.status != 'retired'}
     return used
 
 

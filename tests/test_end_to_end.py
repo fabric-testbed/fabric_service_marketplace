@@ -1822,6 +1822,13 @@ def test_one_service_per_project(portal, service):
         assert used[CONSUMER_PROJECT]['mine'] is True
         assert used[CONSUMER_PROJECT]['name'] in ('echo-svc', 'shared-before')
         assert portal.config['SERVICE_PROJECT_REQUEST_URL'] in page
+        # Another owner of the project can update the service too, so is offered the same
+        other = portal.test_client()
+        with owning('TestTwoProjects', CONSUMER_PROJECT):
+            login(other, 'TestTwoProjects')
+            page = other.get('/register_service').get_data(as_text=True)
+            used = json.loads(page.split('window.USED_PROJECTS = ', 1)[1].split(';', 1)[0])
+            assert used[CONSUMER_PROJECT]['mine'] is True
         # A service that already shares its project keeps it when edited
         resp = owner.post('/api/update_service', json=dict(shared, description='still here'))
         assert resp.status_code == 200, resp.json
