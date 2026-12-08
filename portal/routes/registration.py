@@ -434,10 +434,14 @@ def _form_answers(service):
                                    else "Review of a new service"),
         f"Name: {service.display_name}",
         "Where it runs: " + ("At a public address" if public else "On FABRIC nodes over FABnet"),
-        "Own web interface: " + ("Yes" if service.auth_mode == 'link' else "No"),
     ]
     if public:
         lines.append(f"Address: {service.link_url}")
+    if service.fabric_auth is not None:
+        # Not asked of services registered before the question was
+        lines.append("Authenticates users with their FABRIC token: " + (
+            "Yes, it already checks them" if service.fabric_auth
+            else "No, not yet (its owner was given the code to add: check that it is in place)"))
     lines += [
         f"Short Description: {service.description or '-'}",
         f"Long Description: {service.details or '-'}",
@@ -445,6 +449,7 @@ def _form_answers(service):
         *[f"  Node {n['name']}: {n['ipv6']} port {n['port']}" for n in nodes],
         *[f"  Endpoint: {w.get('method')} {w.get('endpoint')}" for w in widgets],
         "Access requests by email: " + ("Yes" if service.allow_owner_email else "No"),
+        f"Marketplace page: {request.host_url.rstrip('/')}/available_services/{service.name}",
     ]
     return lines
 
@@ -473,13 +478,8 @@ def _review_text(service):
                 "\n".join([
                     *_form_answers(service),
                     "",
-                    *([] if service.fabric_auth is None else [
-                        "Checks its users' FABRIC tokens itself: " + (
-                            "Yes" if service.fabric_auth
-                            else "No (its owner was given the code to add; check that it is in place)")]),
                     f"Service project: {project}",
                     f"Requested by: {requester}",
-                    f"Marketplace page: {base}/available_services/{service.name}",
                     f"Admins approve it once reviewed: {base}/admin",
                 ]))
     return None

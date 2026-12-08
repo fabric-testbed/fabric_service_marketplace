@@ -147,7 +147,7 @@ Author required. Five steps (`register_service.html`, `canvas.js`):
 **Submitting** (`POST /api/register_service`) saves the service with `status = 'pending'` and files its security review (`_send_for_review`):
 
 - With `JIRA_USER`/`JIRA_API_TOKEN` set, `jira_client.py` files it (ticket in `services.review_ticket`).
-- Otherwise the answer's `review_form_url` is the help desk form (`WEB_SERVICE_REVIEW_URL`, request type 134), opened in a new tab, with only `?<JIRA_PROJECT_UUID_FIELD>=<access_project_id>&<JIRA_PROJECT_NAME_FIELD>=<access_project_name>` (defaults `customfield_10058`, `customfield_10059`). The customer portal fills request-type fields from a link by field ID only, never the questions of the attached JSM Form. So the success page shows `review_text` (the form's questions and answers: new service or update, then project and requester) and the project UUID, each with a Copy button.
+- Otherwise the answer's `review_form_url` is the help desk form (`WEB_SERVICE_REVIEW_URL`, request type 134), opened in a new tab, with only `?<JIRA_PROJECT_UUID_FIELD>=<access_project_id>&<JIRA_PROJECT_NAME_FIELD>=<access_project_name>` (defaults `customfield_10058`, `customfield_10059`). The customer portal fills request-type fields from a link by field ID only, never the questions of the attached JSM Form. So the success page shows `review_text` (the form's questions and answers in its order, from new service or update to the Marketplace page, then project and requester) and the project UUID, each with a Copy button.
 
 Services listed before every service was reviewed stay listed. Rows with `status = 'requested'` (one-click web service requests from before) are still completed (`POST /admin/web_requests/<name>/complete`) or rejected by an admin.
 

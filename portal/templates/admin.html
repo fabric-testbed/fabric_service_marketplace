@@ -141,8 +141,8 @@
                             <div class="small text-muted">{{ w.method }} <code>{{ w.endpoint }}</code></div>
                             {% endfor %}
                             {% if svc.fabric_auth is not none %}
-                            <div class="small {{ 'text-muted' if svc.fabric_auth else 'text-danger' }}">Checks FABRIC tokens itself:
-                                {{ 'yes' if svc.fabric_auth else 'not yet (owner was given the code to add)' }}</div>
+                            <div class="small {{ 'text-muted' if svc.fabric_auth else 'text-danger' }}">Authenticates users with their FABRIC token:
+                                {{ 'Yes, it already checks them' if svc.fabric_auth else 'No, not yet (its owner was given the code to add)' }}</div>
                             {% endif %}
                         </td>
                         <td class="text-nowrap">{% if svc.review_ticket %}{% if jira_ticket_url %}<a href="{{ jira_ticket_url }}{{ svc.review_ticket }}" target="_blank" rel="noopener">{{ svc.review_ticket }}</a>{% else %}{{ svc.review_ticket }}{% endif %}{% else %}<span class="small text-muted">not linked: look it up on the help desk by the service's name</span>{% endif %}</td>

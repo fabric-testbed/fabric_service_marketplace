@@ -766,9 +766,11 @@ def test_public_web_interface_is_registered_pending_then_approved(portal, servic
     assert 'Security review: direct-link' in page and 'https://example.org/direct' in page
     # in the form's own questions and answers
     for answer in ('This request is for: Review of a new service',
-                   'Where it runs: At a public address', 'Own web interface: Yes',
-                   'Address: https://example.org/direct', 'Access requests by email: No'):
+                   'Where it runs: At a public address', 'Address: https://example.org/direct',
+                   'Access requests by email: No', 'Marketplace page: http://localhost/available_services/direct-link'):
         assert answer in page
+    # Not a question: a public service's own address is what users open
+    assert 'Own web interface' not in page
     assert f'data-copy="{CONSUMER_PROJECT}"' in page and 'id="copy-review-text"' in page
     assert 'Copy review text' in owner.get('/my_services').get_data(as_text=True)
 
@@ -865,7 +867,7 @@ def test_public_service_is_linked_and_given_the_token_check_if_it_has_none(porta
     assert 'def check_fabric_token(' in code and CONSUMER_PROJECT in code and '@app.route' not in code.split('# ── Example')[0]
     page = owner.get('/register_service/success/public-no-check').get_data(as_text=True)
     assert 'add the FABRIC token check' in page and 'check_fabric_token' in page
-    assert 'No (its owner was given the code to add' in page   # in the review text
+    assert 'Authenticates users with their FABRIC token: No, not yet (its owner was given the code to add' in page   # in the review text
     with portal.app_context():
         saved = Service.query.filter_by(name='public-no-check').one()
         assert (saved.auth_mode, saved.fabric_auth, saved.canvas_json) == ('link', False, '[]')
@@ -900,7 +902,7 @@ def test_fabnet_service_that_checks_tokens_itself_gets_no_app(portal, service, n
     assert resp.status_code == 201 and resp.json['flask_template'] is None
     page = owner.get('/register_service/success/own-api').get_data(as_text=True)
     assert 'Nothing to install' in page and 'GET /health' in page and 'id="flask-template"' not in page
-    assert "Checks its users&#39; FABRIC tokens itself: Yes" in page
+    assert 'Authenticates users with their FABRIC token: Yes, it already checks them' in page
     approve(portal, 'own-api')
     consumer = portal.test_client()
     login(consumer, 'TestConsumer')
@@ -914,7 +916,12 @@ def test_fabnet_service_that_checks_tokens_itself_gets_no_app(portal, service, n
     assert resp.status_code == 200 and resp.json['review_needed'] is True and resp.json['status'] == 'pending'
     page = owner.get('/register_service/success/own-api').get_data(as_text=True)
     assert 'id="flask-template"' in page and 'set up the Flask app' in page
-    assert 'No (its owner was given the code to add' in page
+    assert 'Authenticates users with their FABRIC token: No, not yet (its owner was given the code to add' in page
+    # Admins see the answer in the review queue, worded as in the help desk form
+    with as_admin(portal, portal.test_client(), 'TestOutsider') as admin:
+        queue = admin.get('/admin').get_data(as_text=True)
+    assert 'Authenticates users with their FABRIC token:' in ' '.join(queue.split())
+    assert 'No, not yet (its owner was given the code to add)' in queue
     # "It checks them now" needs no new review, and an edit that leaves the question out keeps the answer
     approve(portal, 'own-api')
     resp = owner.post('/api/update_service', json=dict(body, fabric_auth=True))
@@ -1097,6 +1104,33 @@ def test_old_database_is_upgraded(tmp_path):
     conn = sqlite3.connect(db_file)
     row = conn.execute("SELECT auth_mode, hosting, link_url FROM services WHERE name='old'").fetchone()
     assert row == ('fabric_token', 'fabnet', None)
+
+
+def test_workers_starting_together_upgrade_an_old_database_once(tmp_path):
+    """gunicorn starts its workers at the same moment and each one upgrades the database:
+    they take turns, and none fails on a column another one has just added."""
+    import sqlite3
+    db_file = tmp_path / 'old.db'
+    conn = sqlite3.connect(db_file)
+    conn.execute("""CREATE TABLE services (id INTEGER PRIMARY KEY, name VARCHAR NOT NULL,
+        description VARCHAR, owner_id INTEGER NOT NULL, access_project_id VARCHAR,
+        access_project_ids_json TEXT, node_ipv6 VARCHAR, node_port INTEGER, nodes_json TEXT,
+        api_key VARCHAR, icon_color VARCHAR, canvas_json TEXT NOT NULL, status VARCHAR NOT NULL,
+        created_at DATETIME, updated_at DATETIME)""")
+    conn.commit()
+    conn.close()
+
+    env = dict(os.environ, PORTAL_ENV_FILE='/nonexistent', PORTAL_SECRET_KEY='k',
+               PORTAL_DATABASE_URI=f'sqlite:///{db_file}')
+    workers = [subprocess.Popen([sys.executable, '-c', 'import app'], cwd=os.path.join(ROOT, 'portal'),
+                                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+               for _ in range(6)]
+    for worker in workers:
+        _, err = worker.communicate(timeout=60)
+        assert worker.returncode == 0, err.decode()[-2000:]
+    conn = sqlite3.connect(db_file)
+    columns = {row[1] for row in conn.execute('PRAGMA table_info(services)')}
+    assert {'auth_mode', 'hosting', 'fabric_auth'} <= columns
 
 
 def test_api_key_services_become_token_services(tmp_path):
@@ -1581,6 +1615,9 @@ def test_a_service_has_one_project_which_must_be_the_authors_own(portal, service
     # The form offers the service projects the author owns, by name
     page = client.get('/register_service').get_data(as_text=True)
     assert 'id="svc-project"' in page and 'Service - Echo' in page
+    # Links out of the form open a new tab, so leaving never asks about unsaved changes
+    links = re.findall(r'<a [^>]*>', page[page.index('<main'):page.index('</main>')])
+    assert links and all('target="_blank"' in link for link in links), links
 
     # A member who is not an owner of the project cannot register under it,
     # and the form does not offer it
@@ -2016,7 +2053,7 @@ def test_fabnet_review_is_filed_with_node_and_endpoint(portal, fabric_uis):
     assert 'Node compute-1: ::1 port 8765' in description
     assert 'Endpoint: POST /api/measure' in description
     assert 'Where it runs: On FABRIC nodes over FABnet' in description
-    assert 'Own web interface: No' in description and 'Address:' not in description
+    assert 'Own web interface' not in description and 'Address:' not in description
 
 
 def test_one_service_per_project_holds_under_concurrent_registrations(portal, monkeypatch):

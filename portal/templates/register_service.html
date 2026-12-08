@@ -29,7 +29,8 @@
                 <!-- Registering: a project that has a service offers updating it instead -->
                 <div id="update-instead" class="alert alert-info mt-3 mb-0 d-none">
                     <div id="update-instead-text"></div>
-                    <a id="update-instead-link" class="btn btn-primary btn-sm mt-2 d-none" href="#"></a>
+                    <!-- A new tab: leaving this page asks about the project just chosen -->
+                    <a id="update-instead-link" class="btn btn-primary btn-sm mt-2 d-none" href="#" target="_blank" rel="noopener"></a>
                 </div>
             </div>
         </div>
@@ -58,7 +59,7 @@
                         <label class="form-label" for="svc-desc">Description</label>
                         <input type="text" id="svc-desc" class="form-control" maxlength="600"
                                placeholder="Brief description of your service">
-                        <div class="form-text">One line, shown on the service's card.</div>
+                        <div class="form-text">Up to 600 characters, shown on the service's card.</div>
                     </div>
                     <div class="col-12">
                         <label class="form-label" for="svc-details">About this service <span class="text-muted small">(optional)</span></label>

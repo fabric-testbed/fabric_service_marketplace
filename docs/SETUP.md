@@ -278,8 +278,10 @@ security review* (not listed; only the owner and admins see its page) and:
   set by `PORTAL_JIRA_PROJECT_UUID_FIELD` and `PORTAL_JIRA_PROJECT_NAME_FIELD`. The Jira customer portal
   fills only request-type fields from a link, and only by field ID; the
   questions of the form's attached JSM Form never fill. So the success page
-  shows the review text (service, project, requester, where it runs, its
-  endpoints) and the project UUID, each with a Copy button, and My Services
+  shows the review text (one line per question of the form, in its order:
+  where it runs, whether it checks FABRIC tokens, its nodes and endpoints, its
+  Marketplace page; then project and requester) and the project UUID, each with
+  a Copy button, and My Services
   links to the form with a *Copy review text* button.
 - **Filed by the portal** when `PORTAL_JIRA_USER` and `PORTAL_JIRA_API_TOKEN`
   are set in `portal.env` (an Atlassian account with access to the help desk
