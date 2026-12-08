@@ -208,6 +208,8 @@
                                 <span class="badge bg-danger">Rejected</span>
                             {% elif svc.status == 'retired' %}
                                 <span class="badge bg-dark">Retired</span>
+                            {% elif svc.status == 'active' and svc.hosting == 'public' %}
+                                <span class="badge bg-success" title="Approved and listed. The portal links to it; it does not check whether it is running">Listed</span>
                             {% elif active[svc.id] %}
                                 <span class="badge bg-success">Active</span>
                             {% elif active[svc.id] is not none %}
