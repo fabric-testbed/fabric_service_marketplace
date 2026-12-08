@@ -107,15 +107,19 @@ def _service_using_project(project, service=None):
 
 
 def _used_projects(service=None):
-    """{project uuid: service name} for the service projects the user owns that already
-    have a service (other than `service`): the form offers them greyed out."""
+    """{project uuid: {title, name, mine}} for the service projects the user owns that
+    already have a service (other than `service`). Registering, the form offers them
+    for updating that service instead; editing, it shows them greyed out."""
     used = {}
     if not current_app.config['ONE_SERVICE_PER_PROJECT']:
         return used
+    me = session['portal_user']
     for p in _owned_service_projects():
         other = _service_using_project(p['uuid'], service)
         if other:
-            used[p['uuid']] = other.display_name
+            # mine: this user can update it (every owner of its project can, see manages_service)
+            used[p['uuid']] = {'title': other.display_name, 'name': other.name,
+                               'mine': manages_service(me, other) and other.status != 'retired'}
     return used
 
 
@@ -382,6 +386,8 @@ def _apply_service_input(service, data):
     if needs_review:
         service.status = 'pending'
         service.review_ticket = None
+        # The help desk form asks whether this is a new service or an update of one
+        service.review_is_update = before is not None
     return None, needs_review
 
 
@@ -405,17 +411,30 @@ def _commit_service():
         return False
 
 
-def _where(service):
-    """Where a service runs, for its security review."""
-    if service.hosting == 'fabnet':
-        nodes = json.loads(service.nodes_json) if service.nodes_json else []
-        return ["Where it runs: FABRIC nodes over FABnet (reached through the Marketplace gateway)"] + [
-            f"  Node {n['name']}: {n['ipv6']} port {n['port']}" for n in nodes]
-    if service.auth_mode == 'link':
-        return ["Where it runs: a public address, with its own web interface (users open it directly)",
-                f"  Web address: {service.link_url}"]
-    return ["Where it runs: a public address, without a web interface (the portal calls its API directly)",
-            f"  API address: {service.link_url}"]
+def _form_answers(service):
+    """A service's answers to help desk form 134, in the form's order and wording, so
+    its owner can copy each one into the matching question."""
+    nodes = json.loads(service.nodes_json) if service.nodes_json else []
+    widgets = json.loads(service.canvas_json) if service.canvas_json else []
+    public = service.hosting != 'fabnet'
+    lines = [
+        "This request is for: " + ("Update of an existing service" if service.review_is_update
+                                   else "Review of a new service"),
+        f"Name: {service.display_name}",
+        "Where it runs: " + ("At a public address" if public else "On FABRIC nodes over FABnet"),
+        "Own web interface: " + ("Yes" if service.auth_mode == 'link' else "No"),
+    ]
+    if public:
+        lines.append(f"Address: {service.link_url}")
+    lines += [
+        f"Short Description: {service.description or '-'}",
+        f"Long Description: {service.details or '-'}",
+        "Nodes and endpoints:" + ("" if nodes or widgets else " -"),
+        *[f"  Node {n['name']}: {n['ipv6']} port {n['port']}" for n in nodes],
+        *[f"  Endpoint: {w.get('method')} {w.get('endpoint')}" for w in widgets],
+        "Access requests by email: " + ("Yes" if service.allow_owner_email else "No"),
+    ]
+    return lines
 
 
 def _review_text(service):
@@ -438,16 +457,12 @@ def _review_text(service):
                     f"Admins add it to the Marketplace once reviewed: {base}/admin",
                 ]))
     if service.status == 'pending':
-        widgets = json.loads(service.canvas_json) if service.canvas_json else []
-        return (f"Security review: {service.display_name}",
+        return (f"Security review{' (update)' if service.review_is_update else ''}: {service.display_name}",
                 "\n".join([
-                    "Security review of a service on the FABRIC Service Marketplace.",
-                    f"Service: {service.display_name} ({service.name})",
-                    f"Description: {service.description or '-'}",
+                    *_form_answers(service),
+                    "",
                     f"Service project: {project}",
                     f"Requested by: {requester}",
-                    *_where(service),
-                    *[f"  Endpoint: {w.get('method')} {w.get('endpoint')}" for w in widgets],
                     f"Marketplace page: {base}/available_services/{service.name}",
                     f"Admins approve it once reviewed: {base}/admin",
                 ]))
@@ -466,21 +481,31 @@ def _file_review(service):
 
 
 def review_form_url(service):
-    """The help desk's security review form for the review a service needs now, with
-    what the portal knows in its address for pre-filling. None when it needs none or
-    the portal files reviews itself."""
+    """The help desk form for the review a service needs now, its Service Project UUID
+    and Name fields filled in from the link. The form's other questions cannot be filled from a
+    link: the owner copies the review text (review_text) into them. None when it needs
+    no review or the portal files reviews itself."""
     form = current_app.config['WEB_SERVICE_REVIEW_URL']
-    text = _review_text(service) if form else None
-    if not text or jira_client.enabled():
+    if not form or jira_client.enabled() or not _review_text(service):
         return None
-    query = urlencode({"summary": text[0], "description": text[1]})
-    return f"{form}{'&' if '?' in form else '?'}{query}"
+    fields = {current_app.config['JIRA_PROJECT_UUID_FIELD']: service.access_project_id,
+              current_app.config['JIRA_PROJECT_NAME_FIELD']: service.access_project_name}
+    fields = {field: value for field, value in fields.items() if field and value}
+    if not fields:
+        return form
+    return f"{form}{'&' if '?' in form else '?'}{urlencode(fields)}"
+
+
+def review_text(service):
+    """The security review a service needs now, as text to copy into the form; None if none."""
+    text = _review_text(service)
+    return f"{text[0]}\n\n{text[1]}" if text else None
 
 
 @registration_bp.app_context_processor
 def _review_form_helper():
-    # Pages that list web services waiting for approval link to their review form
-    return {'review_form_url': review_form_url}
+    # Pages that list services waiting for approval link to their review form
+    return {'review_form_url': review_form_url, 'review_text': review_text}
 
 
 def _template_for(service):
@@ -498,13 +523,12 @@ def _template_for(service):
 @registration_bp.route('/register_service')
 @author_page
 def register_service_page():
-    # Without a service project that can take a new service there is nothing to fill
-    # in: show how to request one instead of the form (admins too)
-    used = _used_projects()
-    owned = _owned_service_projects()
-    if not [p for p in owned if p['uuid'] not in used]:
-        return render_template('not_author.html', all_used=bool(owned)), 403
-    return render_template('register_service.html', used_projects=used)
+    # Without a service project there is nothing to fill in: show how to request one
+    # instead of the form (admins too). Projects that have a service are offered for
+    # updating it.
+    if not _owned_service_projects():
+        return render_template('not_author.html'), 403
+    return render_template('register_service.html', used_projects=_used_projects())
 
 
 @registration_bp.route('/api/register_service', methods=['POST'])

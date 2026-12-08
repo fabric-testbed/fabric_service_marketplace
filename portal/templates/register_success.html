@@ -1,5 +1,15 @@
 {% extends "base.html" %}
+{% from "_copy.html" import copy_button %}
 {% block title %}Service Registered - FABRIC Service Marketplace{% endblock %}
+{% macro review_details() %}
+{# The form fills only Service Project UUID from its link: the rest is copied from here #}
+<div class="review-details mb-3" id="review-details">
+    <div class="small mb-1">Service Project UUID (the form should already have it):
+        <code class="user-select-all">{{ service.access_project_id }}</code> {{ copy_button(service.access_project_id, id='copy-project-uuid') }}</div>
+    <div class="small mb-1">Review text {{ copy_button(review_text(service), 'Copy review text', id='copy-review-text') }}</div>
+    <pre class="small p-2 bg-light border rounded mb-0" style="white-space: pre-wrap;" id="review-text">{{ review_text(service) }}</pre>
+</div>
+{% endmacro %}
 {% block content %}
 <div class="row justify-content-center mt-4">
     <div class="col-md-8">
@@ -15,6 +25,7 @@
                 <a href="{{ review_form_url }}" target="_blank" rel="noopener" class="alert-link">open the security review form</a>.
                 {% endif %}
             </p>
+            {% if review_form_url %}{{ review_details() }}{% endif %}
             <p class="mb-0">An admin adds the service once the review is done; you will find it on
                 <a href="/my_services" class="alert-link">My Services</a>.</p>
         </div>
@@ -26,13 +37,24 @@
                 {% if service.review_ticket %}
                 The review of <strong>{{ service.display_name }}</strong> was filed on the FABRIC help desk:
                 <strong>{{ service.review_ticket }}</strong>.
+                {% elif review_form_url and service.review_is_update %}
+                {# An edit opens no tab beforehand: whether it needs a review is known only once saved #}
+                Your changes need a new security review.
+                <a href="{{ review_form_url }}" target="_blank" rel="noopener" class="alert-link">Open the security review form</a>
+                of the FABRIC help desk (the service project is filled in), choose "Update of an existing
+                service", fill in the rest from the review text below and submit it.
                 {% elif review_form_url %}
-                The security review form of the FABRIC help desk opened in a new tab, filled in with what you
-                registered: check it and submit it there. If it did not open:
+                The security review form of the FABRIC help desk opened in a new tab, with the service project
+                filled in. Choose "Review of a new service", fill in the rest from the review text below
+                and submit it. If it did not open:
                 <a href="{{ review_form_url }}" target="_blank" rel="noopener" class="alert-link">open the security review form</a>.
                 {% endif %}
                 Once an admin approves it, it is listed for members of your service project. Until then only
                 you and the admins can see its page:</p>
+            {% if review_form_url and service.review_is_update %}
+            <a class="btn btn-primary btn-sm mb-3" id="open-review-form" href="{{ review_form_url }}" target="_blank" rel="noopener">Open the security review form &#8599;</a>
+            {% endif %}
+            {% if review_form_url %}{{ review_details() }}{% endif %}
         {% else %}
         <div class="alert alert-success">
             <h4 class="alert-heading">Service Registered Successfully!</h4>

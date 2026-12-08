@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_copy.html" import copy_button, project_lead_uuid %}
 {% block title %}My Services - FABRIC Service Marketplace{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
@@ -8,6 +9,7 @@
        title="Each service project has one service: request another to register another service">Request another service project &#8599;</a>
     {% endif %}
 </div>
+{% if service_project_request_url %}<p class="text-end mt-n3 mb-4">{{ project_lead_uuid(current_user) }}</p>{% endif %}
 
 {% if services %}
 <div class="table-responsive">
@@ -45,12 +47,14 @@
                     {% if svc.status == 'requested' %}
                         <span class="badge bg-warning" title="An admin adds it once its security review is done">Requested</span>
                         {% set form_url = review_form_url(svc) %}
-                        {% if form_url %}<div class="small mt-1"><a href="{{ form_url }}" target="_blank" rel="noopener">Security review form</a></div>{% endif %}
+                        {% if form_url %}<div class="small mt-1"><a href="{{ form_url }}" target="_blank" rel="noopener">Security review form</a>
+                            {{ copy_button(review_text(svc), 'Copy review text') }}</div>{% endif %}
                     {% elif svc.status == 'pending' %}
                         <span class="badge bg-warning" title="Listed once an admin has approved its security review">Waiting for security review</span>
                         {% if svc.review_ticket %}<div class="small mt-1 text-muted">{{ svc.review_ticket }}</div>{% endif %}
                         {% set form_url = review_form_url(svc) %}
-                        {% if form_url %}<div class="small mt-1"><a href="{{ form_url }}" target="_blank" rel="noopener">Security review form</a></div>{% endif %}
+                        {% if form_url %}<div class="small mt-1"><a href="{{ form_url }}" target="_blank" rel="noopener">Security review form</a>
+                            {{ copy_button(review_text(svc), 'Copy review text') }}</div>{% endif %}
                     {% elif svc.status == 'rejected' %}
                         <span class="badge bg-danger" title="An admin did not approve it. Edit it to ask again.">Rejected</span>
                     {% elif svc.status == 'retired' %}

@@ -343,16 +343,36 @@ function renderProjectChoices(selectedUuids) {
     }
     const used = window.USED_PROJECTS || {};
     const free = MY_SERVICE_PROJECTS.filter(p => !used[p.uuid] || p.uuid === current);
-    if (!current && free.length !== 1) addOption('', free.length ? 'Choose a service project…' : 'All your service projects already have a service');
-    // One service per project: those that have one are shown, greyed out, with its name
-    for (const project of MY_SERVICE_PROJECTS) {
-        addOption(project.uuid, used[project.uuid] && project.uuid !== current
-            ? `${project.name} (already has a service: ${used[project.uuid]})` : project.name);
-        if (used[project.uuid] && project.uuid !== current) select.lastChild.disabled = true;
+    const taken = MY_SERVICE_PROJECTS.filter(p => used[p.uuid] && p.uuid !== current);
+    if (!current && free.length !== 1) addOption('', free.length ? 'Choose a service project…'
+        : 'Each of your service projects has a service: choose one to update it');
+    if (window.EDIT_MODE) {
+        // One service per project: those that have another service are greyed out
+        for (const project of MY_SERVICE_PROJECTS) {
+            addOption(project.uuid, used[project.uuid] && project.uuid !== current
+                ? `${project.name} (already has a service: ${used[project.uuid].title})` : project.name);
+            if (used[project.uuid] && project.uuid !== current) select.lastChild.disabled = true;
+        }
+    } else {
+        // Registering: projects that can take a new service, then those whose service
+        // can only be updated (choosing one offers its edit page instead of the form)
+        const group = (label, projects, text) => {
+            if (!projects.length) return;
+            const optgroup = document.createElement('optgroup');
+            optgroup.label = label;
+            select.appendChild(optgroup);
+            for (const project of projects) {
+                addOption(project.uuid, text(project));
+                optgroup.appendChild(select.lastChild);
+            }
+        };
+        group('New service', free, p => p.name);
+        group('Already has a service: update it', taken, p => `${p.name} (update ${used[p.uuid].title})`);
     }
     // The project a service already has stays selectable, even if it is not the user's own
     if (current && !MY_SERVICE_PROJECTS.some(p => p.uuid === current)) addOption(current, current);
     select.value = current || (free.length === 1 ? free[0].uuid : '');
+    showUpdateInstead();
     // A service from before the one-project rule: say what choosing another project does
     const others = (selectedUuids || []).length - 1;
     if (others > 0) {
@@ -362,6 +382,28 @@ function renderProjectChoices(selectedUuids) {
             'project here; then only the chosen one is allowed.';
         note.classList.remove('d-none');
     }
+}
+
+// Registering under a project that already has a service: that service can only be
+// updated, so the rest of the form gives way to a link to its edit page
+function showUpdateInstead() {
+    if (window.EDIT_MODE) return;
+    const project = document.getElementById('svc-project').value;
+    const service = (window.USED_PROJECTS || {})[project];
+    const box = document.getElementById('update-instead');
+    const link = document.getElementById('update-instead-link');
+    document.getElementById('new-service-steps').classList.toggle('d-none', !!service);
+    box.classList.toggle('d-none', !service);
+    if (!service) return;
+    document.getElementById('update-instead-text').textContent =
+        `This service project already has a service, ${service.title}. A service project has one ` +
+        'service, so you can update it but not register a new one here. ' +
+        (service.mine ? 'Changing where it runs or its address sends it for security review again.'
+                      : 'You cannot update it (it was retired, or belongs to another project first): ' +
+                        'request a new service project for a new service.');
+    link.classList.toggle('d-none', !service.mine);
+    link.href = `/edit_service/${encodeURIComponent(service.name)}`;
+    link.textContent = `Update ${service.title}`;
 }
 
 function collectProjects() {
@@ -420,6 +462,7 @@ document.getElementById('widget-canvas').addEventListener('input', schedulePrevi
 document.getElementById('widget-canvas').addEventListener('change', schedulePreview);
 document.getElementById('nodes-list').addEventListener('input', schedulePreview);
 document.getElementById('svc-project').addEventListener('change', schedulePreview);
+document.getElementById('svc-project').addEventListener('change', showUpdateInstead);
 
 const copyBtn = document.getElementById('preview-copy-btn');
 if (copyBtn) {
@@ -648,9 +691,7 @@ document.getElementById('register-btn').addEventListener('click', async () => {
         fieldError(document.getElementById('svc-project'),
                    MY_SERVICE_PROJECTS.length === 0
                        ? 'You need a service project first: request one with the link above.'
-                       : MY_SERVICE_PROJECTS.every(p => (window.USED_PROJECTS || {})[p.uuid])
-                           ? 'Each of your service projects already has a service: request a new service project with the link above.'
-                           : 'Please choose the service project this service belongs to.');
+                       : 'Please choose the service project this service belongs to.');
         return;
     }
     if (hosting === 'fabnet') {

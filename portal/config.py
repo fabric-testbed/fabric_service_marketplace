@@ -63,16 +63,21 @@ class Config:
     # shared a project keep it; only new registrations and project changes are checked.
     ONE_SERVICE_PER_PROJECT = os.environ.get('PORTAL_ONE_SERVICE_PER_PROJECT', 'true').strip().lower() not in ('0', 'false', 'no')
 
-    # Registering a service, step 1: every service needs a FABRIC service project.
-    # Users who own none ask for one with this form (FABRIC help desk).
+    # Asking for a new service project: help desk request type 135 on help portal 2.
+    # The requester copies their FABRIC UUID into its Project Lead UUID question.
     SERVICE_PROJECT_REQUEST_URL = os.environ.get(
         'PORTAL_SERVICE_PROJECT_REQUEST_URL',
-        'https://fabric-testbed.atlassian.net/servicedesk/customer/portal/2/group/11/create/41').strip()
-    # Every service needs a security review. Without a help desk account (below) the
-    # portal opens this form for the owner, filled in with what they registered.
+        'https://fabric-testbed.atlassian.net/servicedesk/customer/portal/2/group/52/create/135').strip()
+    # The security review of a new service or of a change to one: request type 134.
     WEB_SERVICE_REVIEW_URL = os.environ.get(
         'PORTAL_WEB_SERVICE_REVIEW_URL',
         'https://fabric-testbed.atlassian.net/servicedesk/customer/portal/2/group/52/create/134').strip()
+    # The form's request-type fields that the review link fills with the service
+    # project's UUID and name (?customfield_10058=<uuid>&customfield_10059=<name>).
+    # The customer portal fills only request-type fields from a link, and only by
+    # field ID. Empty = leave that field for the owner to fill in.
+    JIRA_PROJECT_UUID_FIELD = os.environ.get('PORTAL_JIRA_PROJECT_UUID_FIELD', 'customfield_10058').strip()
+    JIRA_PROJECT_NAME_FIELD = os.environ.get('PORTAL_JIRA_PROJECT_NAME_FIELD', 'customfield_10059').strip()
     # Filing that review automatically (jira_client.py): a help desk account and API
     # token, the service desk and the request type of the security review form
     # (".../portal/2/group/52/create/134" = service desk 2, request type 134).

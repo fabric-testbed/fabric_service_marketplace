@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_copy.html" import project_lead_uuid %}
 {% block title %}{{ 'Edit Service' if edit_mode else 'Register a FABRIC Service' }} - FABRIC Service Marketplace{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
@@ -17,14 +18,23 @@
                 <select id="svc-project" class="form-select"></select>
                 <div class="form-text">
                     Its members can use the service; everyone else sees it with "Request access".
-                    Only the service projects you own are listed, and each one can have one service.
+                    Only the service projects you own are listed, and each one can have one service:
+                    {{ 'a project that has one is greyed out.' if edit_mode else 'choose one that already has a service to update it instead.' }}
                     {% if service_project_request_url %}
                     Need another one? <a href="{{ service_project_request_url }}" target="_blank" rel="noopener">Request a service project</a>.
+                    <div class="mt-1">{{ project_lead_uuid(current_user) }}</div>
                     {% endif %}
                 </div>
                 <div id="svc-project-note" class="form-text text-danger d-none"></div>
+                <!-- Registering: a project that has a service offers updating it instead -->
+                <div id="update-instead" class="alert alert-info mt-3 mb-0 d-none">
+                    <div id="update-instead-text"></div>
+                    <a id="update-instead-link" class="btn btn-primary btn-sm mt-2 d-none" href="#"></a>
+                </div>
             </div>
         </div>
+
+        <div id="new-service-steps">
 
         <!-- Step 2: where the service runs. There are no service types: the fields
              below follow from the answers. -->
@@ -179,8 +189,8 @@
             {% else %}
             Every service is reviewed by the FABRIC team before it is listed, wherever it runs.
             {% if review_ticket_auto %}Submitting files the review on the FABRIC help desk for you.{% else %}When you
-            submit, the security review form of the FABRIC help desk opens in a new tab, filled in with what you
-            entered here: check it and submit it there.{% endif %}
+            submit, the security review form of the FABRIC help desk opens in a new tab with the service project
+            filled in, and this site shows the review text to copy into it.{% endif %}
             Until an admin approves it, only you and the admins can see the service's page.
             {% endif %}
         </div>
@@ -189,6 +199,7 @@
         <button id="register-btn" class="btn btn-primary btn-lg w-100">
             {{ 'Update Service' if edit_mode else 'Submit for review' }}
         </button>
+        </div>
     </div>
 </div>
 {% endblock %}
