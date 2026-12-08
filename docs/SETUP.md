@@ -218,8 +218,14 @@ Before that, open `https://<portal>/token_test` (it is not linked from the
 login page). Paste a **service** token from the FABRIC portal (resource tokens are
 refused), click **Check token**, then **Log in with this token**.
 
-The portal needs outbound HTTPS to `https://uis.fabric-testbed.net` for this.
-Check with `curl -sI https://uis.fabric-testbed.net | head -1` on the portal.
+The portal needs outbound HTTPS to FABRIC's user service for this, and to the
+Credential Manager once users sign in with FABRIC. Check on the portal (each
+should print `200`):
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://uis.fabric-testbed.net/version
+curl -s -o /dev/null -w '%{http_code}\n' https://cm.fabric-testbed.net/credmgr/version
+```
 
 ---
 
@@ -284,7 +290,8 @@ security review* (not listed; only the owner and admins see its page) and:
   help desk cannot be reached nothing is saved.
 
 An admin approves (or rejects) it under **Services waiting for security
-review** on the Admin page, which shows where it runs and its endpoints. The
+review** on the Admin page, which shows where it runs, its endpoints and whether
+its owner says it checks FABRIC tokens itself. The
 owner can set up the Flask app or add the token check while the review is
 under way; the portal shows Active / Inactive, and calls a FABnet service's
 `/health`, only once the service is approved. Afterwards: changing where it
@@ -294,6 +301,10 @@ portal asks before saving such a change, because the service is unlisted until
 it is approved. Other edits are saved at once. Editing a rejected service asks
 for review again. Services listed before reviews covered every service stay
 listed.
+
+Service owners who need help with the token check: send them to
+[AUTHENTICATION.md](AUTHENTICATION.md), which has the steps, test commands and
+a section per error.
 
 ### FABnet service (app on my FABRIC nodes)
 
@@ -560,6 +571,22 @@ and the `venv` folders. `restart.sh` keeps them too, and picks up `.env` changes
 
 If a later version changes `deploy.sh` or the Nginx config, run
 `sudo bash deploy.sh` instead of `restart.sh`; it keeps the same files.
+
+Updating the portal does not change apps that service owners already run on
+their nodes. An app generated before tokens were checked with the Credential
+Manager's keys keeps asking FABRIC's user service about each token, and keeps
+working. To move such an app to the new check, its owner must **not** replace
+`app.py` with freshly generated code: that would overwrite the endpoints they
+filled in (part 4). Instead:
+
+1. Keep a copy of the running `app.py`.
+2. Open the service's "sent for review" page
+   (`/register_service/success/<name>`) to see the current generated code.
+3. In their own `app.py`, replace only **part 3** (the FABRIC token check: from
+   `CHECK_FABRIC_TOKEN` to the end of `caller()`) and the imports at the top
+   with the new ones. Leave parts 1, 2 and 4 as they are.
+4. `pip install "pyjwt[crypto]"`, restart the app, and test it
+   ([AUTHENTICATION.md](AUTHENTICATION.md#test-it)).
 
 On start-up the portal upgrades an older database: missing columns are added,
 and services from the old API-key mode become FABnet services that receive
