@@ -15,16 +15,17 @@ function getHosting() {
     return checked ? checked.value : 'fabnet';
 }
 
+// Asked only for a public service: on FABnet users always call it from its page here
 function hasWebInterface() {
     const checked = document.querySelector('input[name="web-interface"]:checked');
-    return !!checked && checked.value === 'yes';
+    return getHosting() === 'public' && !!checked && checked.value === 'yes';
 }
 
 // link: users open a public website; fabric_token: users call it from its page here
 // (through the gateway on FABnet, which browsers cannot reach, or directly at its
 // public address)
 function getAuthMode() {
-    return getHosting() === 'public' && hasWebInterface() ? 'link' : 'fabric_token';
+    return hasWebInterface() ? 'link' : 'fabric_token';
 }
 
 function submitLabel() {
@@ -34,9 +35,8 @@ function submitLabel() {
 function applyMode() {
     const isPublic = getHosting() === 'public';
     const isLink = getAuthMode() === 'link';
-    document.getElementById('public-address-section').classList.toggle('d-none', !isPublic);
+    document.getElementById('public-section').classList.toggle('d-none', !isPublic);
     document.getElementById('nodes-section').classList.toggle('d-none', isPublic);
-    document.getElementById('fabnet-web-note').classList.toggle('d-none', isPublic || !hasWebInterface());
     for (const id of ['widget-section', 'preview-section']) {
         document.getElementById(id).classList.toggle('d-none', isLink);
     }
@@ -46,14 +46,16 @@ function applyMode() {
     if (isLink) {
         label.textContent = 'Web address of the service';
         input.placeholder = 'https://myservice.example.org';
-        help.textContent = 'Where users open it. The portal lists it and links to this address; ' +
-            'users sign in there with their FABRIC account.';
+        help.textContent = 'Where users open it, starting with https://. The portal lists it and links ' +
+            'to this address; users sign in there with their FABRIC account.';
     } else {
-        label.textContent = 'Address of your Flask app';
+        label.textContent = 'Address the portal calls';
         input.placeholder = 'https://api.example.org:8443';
-        help.textContent = 'The HTTPS address the portal calls (a DNS name or public IP, with the port ' +
-            'if it is not 443). The widget endpoint is added to it, e.g. …/api/service_config.';
+        help.textContent = 'The HTTPS address of the Flask app (a DNS name or public IP, with the port ' +
+            'if it is not 443). The endpoint from step 4 is added to it, e.g. …/api/service_config.';
     }
+    const endpointLabel = document.querySelector('.widget-endpoint-label');
+    if (endpointLabel) endpointLabel.textContent = isPublic ? 'Endpoint of your app' : 'Endpoint on your node';
     document.getElementById('register-btn').textContent = submitLabel();
     schedulePreview();
 }
@@ -64,6 +66,7 @@ document.querySelectorAll('input[name="hosting"], input[name="web-interface"]')
 // ── Live preview ──
 
 let previewTimer = null;
+let previewRequest = 0;   // only the answer to the latest request is shown
 
 function schedulePreview() {
     if (previewTimer) clearTimeout(previewTimer);
@@ -80,7 +83,7 @@ async function updatePreview() {
     const validWidgets = collected.filter(w => w.endpoint && w.label);
 
     if (validWidgets.length === 0) {
-        codeEl.textContent = 'Configure the widget above to see the generated Flask code.';
+        codeEl.textContent = 'Fill in step 4 to see the generated Flask code.';
         codeEl.classList.add('text-muted');
         statusEl.textContent = 'Idle';
         statusEl.className = 'badge bg-secondary me-2';
@@ -92,6 +95,7 @@ async function updatePreview() {
 
     statusEl.textContent = 'Updating...';
     statusEl.className = 'badge bg-info me-2';
+    const mine = ++previewRequest;
 
     try {
         const resp = await fetch('/api/preview_template', {
@@ -102,44 +106,40 @@ async function updatePreview() {
                                   auth_mode: getAuthMode(), access_project_ids: previewProjects()})
         });
         const data = await resp.json();
+        if (mine !== previewRequest) return;
         if (resp.ok) {
             codeEl.textContent = data.template;
             codeEl.classList.remove('text-muted');
             statusEl.textContent = 'Up to date';
             statusEl.className = 'badge bg-success me-2';
         } else {
-            statusEl.textContent = 'Error';
-            statusEl.className = 'badge bg-danger me-2';
+            // e.g. a field name that cannot be used in code: say which
+            statusEl.textContent = data.error || 'Error';
+            statusEl.className = 'badge bg-danger me-2 text-wrap text-start';
         }
     } catch (e) {
+        if (mine !== previewRequest) return;
         statusEl.textContent = 'Error';
         statusEl.className = 'badge bg-danger me-2';
     }
 }
 
-// ── Widget creation ──
+// ── The form users fill in (one widget) ──
 
-function updatePaletteButtons() {
-    // No-op: palette removed; widget is always present
-}
-
-function createWidgetCard(type) {
+function createWidgetCard() {
     removeWidget();
 
-    // Always one Input Form; the endpoint defaults to the generated app's path
-    type = 'form';
+    // Always one input form; the endpoint defaults to the generated app's path
     const widgetId = 'w1';
     currentWidget = {
         id: widgetId,
-        type: type,
+        type: 'form',
         label: '',
         endpoint: '/api/service_config',
         method: 'GET',
         instructions: '',
         input_fields: [],
-        output_fields: [],
-        auto_refresh: false,
-        refresh_interval_sec: 30
+        output_fields: []
     };
 
     const card = document.createElement('div');
@@ -150,62 +150,61 @@ function createWidgetCard(type) {
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-5">
-                    <label class="form-label">Label</label>
-                    <input type="text" class="form-control widget-label" value="Service Config" placeholder="Widget label">
+                    <label class="form-label" for="widget-label">Title of the form</label>
+                    <input type="text" class="form-control widget-label" id="widget-label" maxlength="200"
+                           placeholder="e.g. Run a measurement">
+                    <div class="form-text">Shown above the form on the service's page.</div>
                 </div>
                 <div class="col-md-5">
-                    <label class="form-label">Endpoint on your node</label>
-                    <input type="text" class="form-control widget-endpoint" value="/api/service_config"
-                           placeholder="/api/service_config">
+                    <label class="form-label widget-endpoint-label" for="widget-endpoint">Endpoint on your node</label>
+                    <input type="text" class="form-control widget-endpoint" id="widget-endpoint" maxlength="200"
+                           value="/api/service_config" placeholder="/api/service_config">
                     <div class="form-text">Keep the default for the generated app, or enter your existing
                         API's path (e.g. <code>/v1/measure</code>). Your app must check the user's FABRIC
-                        service token (<code>Authorization: Bearer</code>), as the generated app does.</div>
+                        service token (<code>Authorization: Bearer</code>) and answer
+                        <code>GET /health</code>, as the generated app does: the portal uses
+                        <code>/health</code> to show whether the service is running.</div>
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label">Method</label>
-                    <select class="form-select widget-method">
+                    <label class="form-label" for="widget-method">Method</label>
+                    <select class="form-select widget-method" id="widget-method">
                         <option value="GET" selected>GET</option>
                         <option value="POST">POST</option>
                     </select>
                 </div>
                 <div class="col-12">
-                    <label class="form-label">Description</label>
-                    <textarea class="form-control widget-instructions" rows="2"
-                              placeholder="Instructions shown to users above the form (optional)">An example Flask endpoint configuration</textarea>
+                    <label class="form-label" for="widget-instructions">Instructions <span class="text-muted small">(optional)</span></label>
+                    <textarea class="form-control widget-instructions" id="widget-instructions" rows="2" maxlength="2000"
+                              placeholder="Shown to users above the form, e.g. what to enter and what they get back"></textarea>
                 </div>
             </div>
             <hr class="my-3">
-            <label class="form-label"><strong>Config Input Values</strong></label>
-            <div id="input-fields-list"></div>
+            <div class="form-label" id="input-fields-label"><strong>Fields users fill in</strong></div>
+            <div id="input-fields-list" role="group" aria-labelledby="input-fields-label"></div>
             <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="add-field-btn">
-                + Add Input Field
+                + Add a field
             </button>
+            <div class="form-text mt-1">Each field is sent to your endpoint under its name. With none, users
+                just press Submit.</div>
             <hr class="my-3">
-            <label class="form-label"><strong>Config Return Values</strong></label>
-            <div id="output-fields-list"></div>
+            <div class="form-label" id="output-fields-label"><strong>Results shown to users</strong></div>
+            <div id="output-fields-list" role="group" aria-labelledby="output-fields-label"></div>
             <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="add-output-btn">
-                + Add Return Value
+                + Add a result
             </button>
-            <div class="form-text mt-1">If no return values are added, the raw JSON response is shown.</div>
+            <div class="form-text mt-1">The values of your endpoint's JSON answer to show, each under its
+                label. With none, the whole answer is shown as it is.</div>
         </div>
     `;
 
-    // Add input field handler
-    const addFieldBtn = card.querySelector('#add-field-btn');
-    if (addFieldBtn) {
-        addFieldBtn.addEventListener('click', () => {
-            addInputFieldRow(card.querySelector('#input-fields-list'));
-        });
-    }
-
-    // Add output field handler
+    card.querySelector('#add-field-btn').addEventListener('click', () => {
+        addInputFieldRow(card.querySelector('#input-fields-list'));
+    });
     card.querySelector('#add-output-btn').addEventListener('click', () => {
         addOutputFieldRow(card.querySelector('#output-fields-list'));
     });
 
-    const canvas = document.getElementById('widget-canvas');
-    canvas.appendChild(card);
-
+    document.getElementById('widget-canvas').appendChild(card);
     schedulePreview();
     return card;
 }
@@ -216,6 +215,14 @@ function removeWidget() {
     currentWidget = null;
 }
 
+// The rows below are built from fixed HTML; what the owner typed (or saved earlier)
+// is put in afterwards as a value, never as HTML.
+function setValues(row, values) {
+    for (const [selector, value] of Object.entries(values)) {
+        row.querySelector(selector).value = value == null ? '' : value;
+    }
+}
+
 // ── Input field rows ──
 
 function addInputFieldRow(container, prefill) {
@@ -223,47 +230,47 @@ function addInputFieldRow(container, prefill) {
     row.className = 'input-field-row mb-3 p-2 bg-light rounded';
     row.innerHTML = `
         <div class="d-flex gap-2 align-items-center mb-1">
-            <input type="text" class="form-control form-control-sm field-name"
-                   placeholder="Field name (used in code)" style="flex: 1;"
-                   value="${prefill ? prefill.name : ''}">
-            <input type="text" class="form-control form-control-sm field-label"
-                   placeholder="Display label" style="flex: 1;"
-                   value="${prefill ? (prefill.label || '') : ''}">
-            <div class="form-check">
-                <input type="checkbox" class="form-check-input field-required"
-                       ${(!prefill || prefill.required !== false) ? 'checked' : ''}>
-                <label class="form-check-label small">Req</label>
-            </div>
-            <button type="button" class="btn btn-sm btn-outline-danger remove-field-btn">&times;</button>
+            <input type="text" class="form-control form-control-sm field-name" maxlength="50"
+                   placeholder="Name in code, e.g. start_time" aria-label="Field name, used in code" style="flex: 1;">
+            <input type="text" class="form-control form-control-sm field-label" maxlength="200"
+                   placeholder="Label users see" aria-label="Label users see" style="flex: 1;">
+            <label class="form-check mb-0 small text-nowrap">
+                <input type="checkbox" class="form-check-input field-required"> Required
+            </label>
+            <button type="button" class="btn btn-sm btn-outline-danger remove-field-btn" aria-label="Remove this field">&times;</button>
         </div>
-        <input type="text" class="form-control form-control-sm field-help"
-               placeholder="Help text shown below the field (optional)"
-               value="${prefill ? (prefill.help_text || '') : ''}">
+        <input type="text" class="form-control form-control-sm field-help" maxlength="200"
+               placeholder="Help text shown below the field (optional)" aria-label="Help text">
     `;
+    if (prefill) {
+        setValues(row, {'.field-name': prefill.name, '.field-label': prefill.label, '.field-help': prefill.help_text});
+    }
+    row.querySelector('.field-required').checked = !prefill || prefill.required !== false;
     row.querySelector('.remove-field-btn').addEventListener('click', () => { row.remove(); schedulePreview(); });
     container.appendChild(row);
     schedulePreview();
 }
 
-// ── Output field rows ──
+// ── Result rows ──
 
 function addOutputFieldRow(container, prefill) {
     const row = document.createElement('div');
     row.className = 'output-field-row mb-3 p-2 bg-light rounded';
     row.innerHTML = `
         <div class="d-flex gap-2 align-items-center mb-1">
-            <input type="text" class="form-control form-control-sm ofield-key"
-                   placeholder="Response JSON key" style="flex: 1;"
-                   value="${prefill ? prefill.key : ''}">
-            <input type="text" class="form-control form-control-sm ofield-label"
-                   placeholder="Display label" style="flex: 1;"
-                   value="${prefill ? (prefill.label || '') : ''}">
-            <button type="button" class="btn btn-sm btn-outline-danger remove-ofield-btn">&times;</button>
+            <input type="text" class="form-control form-control-sm ofield-key" maxlength="50"
+                   placeholder="Key in your JSON answer, e.g. latency_ms" aria-label="Key in your JSON answer" style="flex: 1;">
+            <input type="text" class="form-control form-control-sm ofield-label" maxlength="200"
+                   placeholder="Label users see" aria-label="Label users see" style="flex: 1;">
+            <button type="button" class="btn btn-sm btn-outline-danger remove-ofield-btn" aria-label="Remove this result">&times;</button>
         </div>
-        <input type="text" class="form-control form-control-sm ofield-description"
-               placeholder="Description shown above the output (optional)"
-               value="${prefill ? (prefill.description || '') : ''}">
+        <input type="text" class="form-control form-control-sm ofield-description" maxlength="200"
+               placeholder="Description shown above the result (optional)" aria-label="Description">
     `;
+    if (prefill) {
+        setValues(row, {'.ofield-key': prefill.key, '.ofield-label': prefill.label,
+                        '.ofield-description': prefill.description});
+    }
     row.querySelector('.remove-ofield-btn').addEventListener('click', () => { row.remove(); schedulePreview(); });
     container.appendChild(row);
     schedulePreview();
@@ -280,13 +287,6 @@ function collectWidgets() {
     currentWidget.endpoint = card.querySelector('.widget-endpoint').value.trim();
     currentWidget.method = card.querySelector('.widget-method').value;
     currentWidget.instructions = card.querySelector('.widget-instructions').value.trim();
-
-    const arCheckbox = card.querySelector('.widget-auto-refresh');
-    if (arCheckbox) {
-        currentWidget.auto_refresh = arCheckbox.checked;
-        const refreshInput = card.querySelector('.widget-refresh');
-        if (refreshInput) currentWidget.refresh_interval_sec = parseInt(refreshInput.value) || 30;
-    }
 
     // Input fields
     currentWidget.input_fields = [];
@@ -387,15 +387,17 @@ function addNodeRow(prefill) {
     const row = document.createElement('div');
     row.className = 'node-row d-flex gap-2 align-items-center mb-2';
     row.innerHTML = `
-        <input type="text" class="form-control form-control-sm node-name"
-               placeholder="Node Name" style="flex: 2;" value="${prefill ? prefill.name : ''}">
+        <input type="text" class="form-control form-control-sm node-name" maxlength="80"
+               placeholder="Node name" aria-label="Node name" style="flex: 2;">
         <input type="text" class="form-control form-control-sm node-ipv6"
-               placeholder="FABnet address (v6 or v4), e.g. 2602:fcfb:… or 10.128.…" style="flex: 3;" value="${prefill ? prefill.ipv6 : ''}">
+               placeholder="FABnet address (v6 or v4), e.g. 2602:fcfb:… or 10.128.…"
+               aria-label="FABnet address" style="flex: 3;">
         <input type="number" class="form-control form-control-sm node-port"
-               placeholder="Port" value="${prefill ? prefill.port : '8080'}" min="1" max="65535" style="max-width: 100px;">
-        <button type="button" class="btn btn-sm btn-outline-danger remove-node-btn">&times;</button>
+               placeholder="Port" aria-label="Port" value="8080" min="1" max="65535" style="max-width: 100px;">
+        <button type="button" class="btn btn-sm btn-outline-danger remove-node-btn" aria-label="Remove this node">&times;</button>
     `;
-    row.querySelector('.remove-node-btn').addEventListener('click', () => row.remove());
+    if (prefill) setValues(row, {'.node-name': prefill.name, '.node-ipv6': prefill.ipv6, '.node-port': prefill.port});
+    row.querySelector('.remove-node-btn').addEventListener('click', () => { row.remove(); schedulePreview(); });
     container.appendChild(row);
 }
 
@@ -447,23 +449,15 @@ function loadServiceData(data) {
     if (data.nodes.length === 0) addNodeRow();
 
     if (!data.widgets || data.widgets.length === 0) {
-        createWidgetCard('form');  // website links have none; keep a default if mode is switched
+        createWidgetCard();  // website links have none; keep a default if mode is switched
     } else {
         const w = data.widgets[0];
-        const card = createWidgetCard(w.type);
+        const card = createWidgetCard();
         card.querySelector('.widget-label').value = w.label || '';
         card.querySelector('.widget-endpoint').value = w.endpoint || '';
         card.querySelector('.widget-method').value = w.method || 'GET';
         card.querySelector('.widget-instructions').value = w.instructions || '';
 
-        if (w.type === 'button' && w.auto_refresh) {
-            const arCb = card.querySelector('.widget-auto-refresh');
-            if (arCb) {
-                arCb.checked = true;
-                card.querySelector('.auto-refresh-interval').classList.remove('d-none');
-                card.querySelector('.widget-refresh').value = w.refresh_interval_sec || 30;
-            }
-        }
         if (w.input_fields) {
             const fieldsList = card.querySelector('#input-fields-list');
             if (fieldsList) {
@@ -476,8 +470,6 @@ function loadServiceData(data) {
         }
     }
     document.getElementById(`hosting-${data.hosting || 'fabnet'}`).checked = true;
-    // A FABnet service always goes through the Flask app; whether there is a web interface
-    // behind it is not stored, so the answer starts at No
     document.getElementById(data.auth_mode === 'link' ? 'web-interface-yes' : 'web-interface-no').checked = true;
     applyMode();
 }
@@ -489,8 +481,7 @@ if (window.EDIT_MODE && window.SERVICE_DATA) {
 } else {
     renderProjectChoices([]);
     addNodeRow();
-    // Auto-create the widget form (Input Form, GET, /api/service_config)
-    createWidgetCard('form');
+    createWidgetCard();
     applyMode();
 }
 
@@ -504,7 +495,7 @@ function clearFieldErrors() {
 
 function fieldError(el, msg) {
     el.classList.add('is-invalid');
-    const anchor = el.closest('.node-row, .input-group') || el;
+    const anchor = el.closest('.node-row, .input-group, .input-field-row, .output-field-row') || el;
     const note = document.createElement('div');
     note.className = 'field-error text-danger small mt-1';
     note.textContent = msg;
@@ -535,6 +526,39 @@ document.getElementById('svc-title').addEventListener('input', (e) => {
 });
 document.getElementById('svc-name').addEventListener('input', (e) => {
     addressEdited = e.target.value.trim() !== '';
+});
+
+// Is the address free? Asked while the owner types, so they do not find out on submit.
+let nameCheckTimer = null;
+let nameCheck = 0;
+
+function checkAddress() {
+    const status = document.getElementById('svc-name-status');
+    if (window.EDIT_MODE || !status) return;
+    clearTimeout(nameCheckTimer);
+    status.textContent = '';
+    const name = document.getElementById('svc-name').value.trim().toLowerCase();
+    if (!SERVICE_NAME_RE.test(name)) return;
+    const mine = ++nameCheck;
+    nameCheckTimer = setTimeout(async () => {
+        try {
+            const resp = await fetch(`/api/service_name_available?name=${encodeURIComponent(name)}`);
+            const data = await resp.json();
+            if (mine !== nameCheck || !resp.ok) return;
+            status.textContent = data.available ? 'This address is free.' : 'This address is already taken.';
+            status.className = data.available ? 'text-success' : 'text-danger';
+        } catch (e) { /* the portal checks again on submit */ }
+    }, 500);
+}
+
+document.getElementById('svc-title').addEventListener('input', checkAddress);
+document.getElementById('svc-name').addEventListener('input', checkAddress);
+
+// ── Leaving with unsaved changes ──
+let formDirty = false;
+document.querySelector('main, body').addEventListener('input', () => { formDirty = true; });
+window.addEventListener('beforeunload', (e) => {
+    if (formDirty) { e.preventDefault(); e.returnValue = ''; }
 });
 
 // The first problem with the node rows as [field, message], or null
@@ -574,6 +598,29 @@ function showReviewForm(tab, formUrl) {
     return false;
 }
 
+// The form field a problem reported by the portal is about ("field" in its answer:
+// project, title, description, details, link_url, endpoint, label, nodes, node:<row>:<part>)
+function fieldFor(field) {
+    if (!field) return null;
+    const byName = {
+        service_name: '#svc-name', project: '#svc-project', title: '#svc-title',
+        description: '#svc-desc', details: '#svc-details', link_url: '#svc-link-url',
+        endpoint: '.widget-endpoint', label: '.widget-label', nodes: '#add-node-btn'
+    };
+    if (byName[field]) return document.querySelector(byName[field]);
+    const node = /^node:(\d+):(name|address|port)$/.exec(field);
+    if (node) {
+        // Rows that are not filled in are not sent, so count only the ones that were
+        const rows = [...document.querySelectorAll('.node-row')].filter(row =>
+            row.querySelector('.node-name').value.trim() && row.querySelector('.node-ipv6').value.trim()
+            && parseInt(row.querySelector('.node-port').value));
+        const row = rows[parseInt(node[1])];
+        const part = {name: '.node-name', address: '.node-ipv6', port: '.node-port'}[node[2]];
+        return row ? row.querySelector(part) : null;
+    }
+    return null;
+}
+
 document.getElementById('register-btn').addEventListener('click', async () => {
     const errorDiv = document.getElementById('register-error');
     clearFieldErrors();
@@ -591,7 +638,11 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     const authMode = getAuthMode();
     const linkInput = document.getElementById('svc-link-url');
     const linkUrl = hosting === 'public' ? linkInput.value.trim() : '';
-    const showError = (msg) => { errorDiv.textContent = msg; errorDiv.classList.remove('d-none'); };
+    const showError = (msg) => {
+        errorDiv.textContent = msg;
+        errorDiv.classList.remove('d-none');
+        errorDiv.scrollIntoView({behavior: 'smooth', block: 'center'});
+    };
 
     if (accessProjects.length === 0) {
         fieldError(document.getElementById('svc-project'),
@@ -602,10 +653,15 @@ document.getElementById('register-btn').addEventListener('click', async () => {
                            : 'Please choose the service project this service belongs to.');
         return;
     }
-    if (hosting === 'public') {
+    if (hosting === 'fabnet') {
+        const problem = nodeProblem();
+        if (problem) { fieldError(problem[0], problem[1]); return; }
+    } else {
         if (!linkUrl) { fieldError(linkInput, "Please enter the service's address."); return; }
-        if (authMode === 'fabric_token' && !linkUrl.startsWith('https://')) {
-            fieldError(linkInput, 'The address must start with https://: the portal sends users\' FABRIC tokens to it.');
+        if (!linkUrl.startsWith('https://')) {
+            fieldError(linkInput, authMode === 'link'
+                ? 'The address must start with https://: users sign in there with their FABRIC account.'
+                : 'The address must start with https://: the portal sends users\' FABRIC tokens to it.');
             return;
         }
     }
@@ -618,51 +674,72 @@ document.getElementById('register-btn').addEventListener('click', async () => {
 
     let collectedWidgets = [];
     if (authMode === 'fabric_token') {
-        if (hosting === 'fabnet') {
-            const problem = nodeProblem();
-            if (problem) { fieldError(problem[0], problem[1]); return; }
-        }
+        const card = document.querySelector('.widget-config-card');
         collectedWidgets = collectWidgets();
-        if (collectedWidgets.length === 0 || !collectedWidgets[0].label || !collectedWidgets[0].endpoint) {
-            showError('Please add a widget with a label and endpoint.');
+        if (!collectedWidgets[0].label) {
+            fieldError(card.querySelector('.widget-label'), 'Give the form a title, e.g. what it does for the user.');
             return;
         }
         if (!collectedWidgets[0].endpoint.startsWith('/')) {
-            showError('The endpoint must be a path starting with /, e.g. /api/service_config.');
+            fieldError(card.querySelector('.widget-endpoint'),
+                       'The endpoint must be a path starting with /, e.g. /api/service_config.');
             return;
+        }
+        // Names go into the generated code and into the calls to the service
+        const code = /^[A-Za-z_][A-Za-z0-9_]{0,49}$/;
+        for (const input of card.querySelectorAll('.field-name, .ofield-key')) {
+            const value = input.value.trim();
+            if (value && !code.test(value)) {
+                fieldError(input, 'Use letters, digits and _ only, not starting with a digit ' +
+                                  '(e.g. start_time). The label next to it can be any text.');
+                return;
+            }
         }
     }
 
     const isEdit = window.EDIT_MODE;
+    const btn = document.getElementById('register-btn');
+    const payload = {
+        service_name: serviceName, title, description, details, nodes,
+        allow_owner_email: document.getElementById('svc-allow-email').checked,
+        access_project_ids: accessProjects, icon_color: iconColor,
+        widgets: collectedWidgets, hosting, web_interface: hasWebInterface(),
+        auth_mode: authMode, link_url: linkUrl
+    };
+    const send = () => fetch(isEdit ? '/api/update_service' : '/api/register_service', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+    });
+
     // A new service is always reviewed; an edit only if where it runs changed (the
     // page it goes to then links to the form)
     const tab = isEdit ? null : openReviewTab();
-    const btn = document.getElementById('register-btn');
     btn.disabled = true;
     btn.textContent = isEdit ? 'Updating...' : 'Submitting...';
 
     try {
-        const resp = await fetch(isEdit ? '/api/update_service' : '/api/register_service', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({
-                service_name: serviceName, title, description, details, nodes,
-                allow_owner_email: document.getElementById('svc-allow-email').checked,
-                access_project_ids: accessProjects, icon_color: iconColor,
-                widgets: collectedWidgets, hosting, web_interface: hasWebInterface(),
-                auth_mode: authMode, link_url: linkUrl
-            })
-        });
-        const data = await resp.json();
+        let resp = await send();
+        let data = await resp.json();
+        if (resp.status === 409 && data.confirm_review) {
+            // Nothing was saved: the change takes a listed service off the list until it
+            // is approved again, so its owner decides
+            if (!confirm(`${data.error}\n\nSave the change and send the service for review again?`)) return;
+            payload.confirm_review = true;
+            resp = await send();
+            data = await resp.json();
+        }
         if (resp.ok) {
+            formDirty = false;
             showReviewForm(tab, data.review_form_url);
             const success = `/register_service/success/${encodeURIComponent(serviceName)}`;
             window.location.href = isEdit && !data.review_needed ? '/my_services' : success;
             return;
         }
         if (tab) tab.close();
-        if (data.field === 'service_name') {
-            fieldError(nameInput, data.error);
+        const field = fieldFor(data.field);
+        if (field) {
+            fieldError(field, data.error);
         } else {
             showError(data.error || 'Operation failed.');
         }
