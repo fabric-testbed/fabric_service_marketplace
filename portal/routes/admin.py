@@ -84,7 +84,7 @@ def complete_request(service_name):
     """Add a requested web service from its security review: its name, address of its
     page, web address and description. It is listed at once, owned by the requester."""
     from routes.registration import (SERVICE_NAME_RE, RESERVED_NAMES, MAX_TITLE_LENGTH,
-                                     MAX_DETAILS_LENGTH, _validate_link_url, _review_ticket)
+                                     MAX_DETAILS_LENGTH, _validate_public_address, _review_ticket)
     service = Service.query.filter_by(name=service_name, status='requested').first_or_404()
     data = request.json or {}
     name = (data.get('service_name') or '').strip().lower()
@@ -97,9 +97,9 @@ def complete_request(service_name):
                                  "3 to 50 characters (and not a reserved word)."}), 400
     if not title or len(title) > MAX_TITLE_LENGTH:
         return jsonify({"field": "title", "error": f"Give the service a name (up to {MAX_TITLE_LENGTH} characters)."}), 400
-    error = _validate_link_url(url)
+    error = _validate_public_address(url, api=False)
     if error:
-        return jsonify({"field": "link_url", "error": error}), 400
+        return jsonify({"field": "link_url", "error": str(error)}), 400
     if len(details) > MAX_DETAILS_LENGTH:
         return jsonify({"field": "details", "error": f"At most {MAX_DETAILS_LENGTH} characters."}), 400
     if name != service.name and Service.query.filter_by(name=name).first():

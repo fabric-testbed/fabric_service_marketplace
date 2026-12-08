@@ -31,6 +31,20 @@ def can_use_service(user, allowed_project_ids):
     return service_project_for(user, allowed_project_ids) is not None
 
 
+def owned_project_ids(user):
+    """The service projects `user` owns (as read at login)."""
+    return {p['uuid'] for p in (user or {}).get('service_projects', []) if p.get('owner')}
+
+
+def manages_service(user, service):
+    """May `user` edit or delete this service? The person who registered it, and every
+    owner of its FABRIC service project: a project's owners run its service together."""
+    if not user:
+        return False
+    return (user['id'] == service.owner_id
+            or bool(service.access_project_id) and service.access_project_id in owned_project_ids(user))
+
+
 def safe_next(target, default):
     """Only allow redirects to local paths."""
     if target and target.startswith('/') and not target.startswith('//'):
