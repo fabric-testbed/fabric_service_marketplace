@@ -855,6 +855,7 @@ def test_fabnet_address_cannot_be_a_public_link(portal):
 
 
 def test_editing_active_service_reviews_only_location_changes(portal, service, node):
+    from models import Service, db
     owner = portal.test_client()
     login(owner, 'TestAuthor')
     body = {
@@ -871,7 +872,13 @@ def test_editing_active_service_reviews_only_location_changes(portal, service, n
     assert resp.json['review_needed'] is False
     changed = dict(body, description='after')
     changed['nodes'] = [{'name': 'n', 'ipv6': '::1', 'port': node['port'] + 1}]
+    # Nothing is saved until the owner confirms taking a listed service off the list
     resp = owner.post('/api/update_service', json=changed)
+    assert resp.status_code == 409 and resp.json['confirm_review'] is True
+    with portal.app_context():
+        saved = Service.query.filter_by(name='edit-review').one()
+        assert saved.status == 'active' and json.loads(saved.nodes_json)[0]['port'] == node['port']
+    resp = owner.post('/api/update_service', json=dict(changed, confirm_review=True))
     assert resp.status_code == 200 and resp.json['status'] == 'pending'
     assert resp.json['review_needed'] is True
 
@@ -901,7 +908,8 @@ def test_owner_changes_web_address_and_service_returns_to_review(portal, service
             'link_url': 'https://example.org/fixed', 'access_project_ids': [CONSUMER_PROJECT]}
     resp = owner.post('/api/update_service', json=dict(body, description='new words', title='Renamed'))
     assert resp.status_code == 200 and not resp.json['review_needed'] and resp.json['status'] == 'active'
-    resp = owner.post('/api/update_service', json=dict(body, link_url='https://example.org/elsewhere'))
+    resp = owner.post('/api/update_service', json=dict(body, link_url='https://example.org/elsewhere',
+                                                        confirm_review=True))
     assert resp.status_code == 200 and resp.json['review_needed'] and resp.json['status'] == 'pending'
     page = owner.get('/edit_service/fixed-link').get_data(as_text=True)
     assert 'id="address-change-btn"' not in page and 'readonly' not in page
@@ -953,7 +961,7 @@ def test_switch_mode_on_edit(portal):
     _register(portal, 'switcher', 'GET', 8080)
     login(client, 'TestAuthor')
     resp = client.post('/api/update_service', json={
-        'service_name': 'switcher', 'hosting': 'public', 'web_interface': True,
+        'service_name': 'switcher', 'hosting': 'public', 'web_interface': True, 'confirm_review': True,
         'access_project_ids': [CONSUMER_PROJECT], 'link_url': 'https://example.org'})
     assert resp.status_code == 200 and resp.json['review_needed'] and resp.json['status'] == 'pending'
 
@@ -2365,6 +2373,9 @@ def test_changing_an_endpoint_needs_review_again(portal, service, node):
     for change in ({'endpoint': '/api/other'}, {'method': 'POST'}):
         approve(portal, 'endpoint-review') if resp.json['status'] == 'pending' else None
         resp = owner.post('/api/update_service', json=dict(body, widgets=[dict(widget, **change)]))
+        assert resp.status_code == 409 and resp.json['confirm_review'] is True, change
+        resp = owner.post('/api/update_service', json=dict(body, widgets=[dict(widget, **change)],
+                                                           confirm_review=True))
         assert resp.json['status'] == 'pending' and resp.json['review_needed'] is True, change
 
 
@@ -2455,3 +2466,195 @@ def test_review_text_says_whether_the_service_is_new_or_updated(portal, service)
     # No tab was opened for an edit: its page offers the form and the choice to make
     page = owner.get('/register_service/success/new-or-update').get_data(as_text=True)
     assert 'id="open-review-form"' in page and 'choose "Update of an existing' in page
+
+
+# ── Hardening of the registration form ──
+
+@contextlib.contextmanager
+def owning(user_name, project):
+    """`user_name` owns `project` on FABRIC for the duration (read at their next login)."""
+    user = next(u for u in fabric_uis_standin.USERS if u['name'] == user_name)
+    before = {k: list(user.get(k, [])) for k in ('owns', 'project_ids')}
+    user['owns'] = before['owns'] + [project]
+    user['project_ids'] = list(dict.fromkeys(before['project_ids'] + [project]))
+    try:
+        yield
+    finally:
+        user['owns'], user['project_ids'] = before['owns'], before['project_ids']
+
+
+def _fabnet_body(name, node, **extra):
+    return dict({'service_name': name, 'hosting': 'fabnet', 'access_project_ids': [CONSUMER_PROJECT],
+                 'nodes': [{'name': 'n', 'ipv6': '::1', 'port': node['port']}],
+                 'widgets': [{'id': 'w1', 'type': 'form', 'label': 'Echo', 'endpoint': '/api/echo',
+                              'method': 'GET'}]}, **extra)
+
+
+def test_every_owner_of_the_project_manages_its_service(portal, service, node):
+    """A service is run by the owners of its service project, not only by the one who
+    registered it: each of them sees it under My Services and can edit and delete it.
+    An owner of another project cannot, and does not see its review page either."""
+    from models import Service, db
+    author = portal.test_client()
+    login(author, 'TestAuthor')
+    body = _fabnet_body('shared-svc', node, description='first')
+    assert author.post('/api/register_service', json=body).status_code == 201
+
+    other = portal.test_client()
+    with owning('TestTwoProjects', fabric_uis_standin.SECOND_SERVICE_PROJECT):
+        login(other, 'TestTwoProjects')    # owns another service project, is a member of this one
+        assert other.get('/register_service/success/shared-svc').status_code == 404
+        assert other.get('/available_services/shared-svc').status_code == 404
+        assert other.get('/edit_service/shared-svc').status_code == 302
+        assert other.post('/api/update_service', json=dict(body, description='x')).status_code == 403
+        assert other.delete('/api/services/shared-svc').status_code == 403
+        assert b'shared-svc' not in other.get('/my_services').data
+
+    with owning('TestTwoProjects', CONSUMER_PROJECT):
+        login(other, 'TestTwoProjects')    # now a co-owner of the service's project
+        assert b'shared-svc' in other.get('/my_services').data
+        assert other.get('/register_service/success/shared-svc').status_code == 200
+        assert other.get('/available_services/shared-svc').status_code == 200
+        assert other.get('/edit_service/shared-svc').status_code == 200
+        resp = other.post('/api/update_service', json=dict(body, description='second'))
+        assert resp.status_code == 200, resp.json
+        with portal.app_context():
+            assert Service.query.filter_by(name='shared-svc').one().description == 'second'
+        assert other.delete('/api/services/shared-svc').status_code == 200
+    with portal.app_context():
+        assert Service.query.filter_by(name='shared-svc').first() is None
+
+
+def test_unreviewed_nodes_are_not_health_checked(portal, service, node):
+    """The gateway is not sent to an address nobody reviewed: a service waiting for its
+    review has no Active/Inactive status, and its nodes are not called."""
+    from models import Service, db
+    import health
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    assert owner.post('/api/register_service', json=_fabnet_body('unreviewed', node)).status_code == 201
+    with portal.app_context():
+        pending = Service.query.filter_by(name='unreviewed').one()
+        assert health.service_nodes(pending) == []
+        assert health.statuses(portal, [pending]) == {pending.id: None}
+    approve(portal, 'unreviewed')
+    with portal.app_context():
+        listed = Service.query.filter_by(name='unreviewed').one()
+        assert health.service_nodes(listed) == [('::1', node['port'])]
+        db.session.delete(listed)
+        db.session.commit()
+
+
+@pytest.mark.parametrize('change, field', [
+    ({'icon_color': 'red; background: url(https://example.org/x)'}, None),
+    ({'description': 'x' * 601}, 'description'),
+    ({'description': 'two\nlines'}, 'description'),
+    ({'description': {'a': 1}}, 'description'),
+    ({'widgets': ['w1']}, 'widget'),
+    ({'widgets': 'w1'}, 'widget'),
+    ({'widgets': [{'id': 'w1', 'label': 'Echo', 'endpoint': '/api/echo', 'method': 'GET',
+                   'input_fields': [{'name': 'start-time'}]}]}, 'widget'),
+    ({'widgets': [{'id': 'w1', 'label': 'Echo', 'endpoint': '/api/echo', 'method': 'GET',
+                   'input_fields': [{'name': 'x = __import__("os")'}]}]}, 'widget'),
+    ({'widgets': [{'id': 'w1', 'label': 'Echo', 'endpoint': '/api/echo', 'method': 'GET',
+                   'output_fields': [{'key': 'a"b'}]}]}, 'widget'),
+    ({'widgets': [{'id': 'w1', 'label': '', 'endpoint': '/api/echo', 'method': 'GET'}]}, 'label'),
+    ({'widgets': [{'id': 'w1', 'label': 'Echo', 'endpoint': 'api/echo', 'method': 'GET'}]}, 'endpoint'),
+    ({'nodes': ['::1']}, 'nodes'),
+    ({'nodes': [{'name': f'n{i}', 'ipv6': '::1', 'port': 8000 + i} for i in range(11)]}, 'nodes'),
+    ({'nodes': [{'name': 'n', 'ipv6': '8.8.8.8', 'port': 80}]}, 'node:0:address'),
+    ({'nodes': [{'name': 'n', 'ipv6': '::1', 'port': 70000}]}, 'node:0:port'),
+])
+def test_registration_refuses_malformed_input(portal, node, change, field):
+    """What the form sends is checked again by the portal, and a problem names its field."""
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    resp = owner.post('/api/register_service', json=_fabnet_body('malformed', node, **change))
+    assert resp.status_code == 400, resp.json
+    assert resp.json['field'] == field and resp.json['error']
+
+
+def test_website_address_must_be_https(portal):
+    """Users sign in with FABRIC on a service's website: it is not listed over plain HTTP."""
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    portal.config['PUBLIC_SERVICE_ALLOW_PRIVATE'], before = False, portal.config['PUBLIC_SERVICE_ALLOW_PRIVATE']
+    try:
+        resp = owner.post('/api/register_service', json={
+            'service_name': 'plain-http', 'title': 'Plain', 'hosting': 'public', 'web_interface': True,
+            'link_url': 'http://example.org', 'access_project_ids': [CONSUMER_PROJECT]})
+    finally:
+        portal.config['PUBLIC_SERVICE_ALLOW_PRIVATE'] = before
+    assert resp.status_code == 400 and resp.json['field'] == 'link_url' and 'https://' in resp.json['error']
+
+
+def test_page_address_availability(portal, service):
+    owner = portal.test_client()
+    assert owner.get('/api/service_name_available?name=echo-svc').status_code == 401
+    login(owner, 'TestAuthor')
+    for name, free in (('echo-svc', False), ('admin', False), ('No Good', False), ('brand-new-name', True)):
+        assert owner.get('/api/service_name_available', query_string={'name': name}).json == {'available': free}
+
+
+def test_generated_app_for_a_public_service_and_odd_labels(portal):
+    """The generated app says where it runs, and text the owner typed cannot end its
+    docstring or comment: the file always compiles."""
+    from template_generator import generate_flask_template
+    widgets = [{'id': 'w1', 'label': 'Say """hi""" \\', 'endpoint': '/api/x', 'method': 'POST',
+                'input_fields': [{'name': 'start_time'}],
+                'output_fields': [{'key': 'latency_ms', 'label': 'a\nb = 1'}]}]
+    public = generate_flask_template(widgets, 8080, allowed_projects=[CONSUMER_PROJECT], public=True)
+    fabnet = generate_flask_template(widgets, 8080, allowed_projects=[CONSUMER_PROJECT])
+    compile(public, 'app.py', 'exec')
+    compile(fabnet, 'app.py', 'exec')
+    assert 'public address' in public and 'anyone on the internet' in public and 'slice VM' not in public
+    assert 'slice VM' in fabnet and 'anyone on FABnet' in fabnet
+    assert 'b = 1' not in [line.strip() for line in public.splitlines()]
+
+
+def test_public_call_connects_to_the_address_it_checked(portal, monkeypatch):
+    """A name is resolved once per call: the address that passed the check is the one
+    called, so a name that changes its answer cannot send the portal elsewhere."""
+    import public_client
+    lookups, sent = [], {}
+
+    def getaddrinfo(host, port, **kwargs):
+        lookups.append(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', port))]
+
+    class Reply:
+        status_code = 200
+
+    def request(self, method, url, headers=None, **kwargs):
+        sent.update(url=url, host=headers['Host'], adapter=self.get_adapter(url))
+        return Reply()
+
+    monkeypatch.setattr(public_client.socket, 'getaddrinfo', getaddrinfo)
+    monkeypatch.setattr(public_client.http_requests.Session, 'request', request)
+    monkeypatch.setitem(portal.config, 'PUBLIC_SERVICE_ALLOW_PRIVATE', False)
+    with portal.app_context():
+        public_client.call('https://api.example.org:8443/base/', 'GET', '/v1/x', bearer_token='t')
+    assert lookups == ['api.example.org']
+    assert sent['url'] == 'https://93.184.216.34:8443/base/v1/x' and sent['host'] == 'api.example.org:8443'
+    assert sent['adapter']._host == 'api.example.org'   # certificate and SNI use the name
+
+
+def test_generated_app_survives_any_field_name():
+    """A field may be named like a Python keyword or like something the app uses
+    (class, from, request, user, print), and services saved before names were checked
+    may hold anything: the generated file compiles and reads the parameter by its name."""
+    from template_generator import generate_flask_template
+    names = ['class', 'from', 'match', 'request', 'user', 'print', 'jsonify', 'start-time',
+             '9lives', 'x"); import os  #', 'start_time', 'start time', '__import__', '_']
+    for method in ('GET', 'POST'):
+        code = generate_flask_template(
+            [{'id': 'w1', 'label': 'L', 'endpoint': '/api/x', 'method': method,
+              'input_fields': [{'name': n} for n in names],
+              'output_fields': [{'key': 'a"b\\'}, {'key': 'class'}]}], 8080)
+        compile(code, 'app.py', 'exec')
+        body = code[code.index("@app.route('/api/x'"):]
+        assigned = re.findall(r'^    (\w+) = ', body, re.M)
+        assert len(set(assigned)) == len(assigned) == len(names) + 1   # the fields, and user = caller()
+        assert not {'class', 'request', 'jsonify', 'print', '__import__'} & set(assigned[:-1])
+        assert '.get("class")' in body and '.get("start-time")' in body and 'import os' not in assigned
+        assert body.count('import os') == 1   # only inside a string literal

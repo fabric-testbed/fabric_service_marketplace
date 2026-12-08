@@ -2,7 +2,7 @@ from flask import Blueprint, jsonify, session, render_template, current_app
 
 import health
 
-from access import author_page
+from access import author_page, manages_service, owned_project_ids
 from models import Service, User, db
 
 my_services_bp = Blueprint('my_services', __name__)
@@ -11,9 +11,12 @@ my_services_bp = Blueprint('my_services', __name__)
 @my_services_bp.route('/my_services')
 @author_page
 def my_services_page():
-    services = Service.query.filter_by(
-        owner_id=session['portal_user']['id']
-    ).order_by(Service.created_at.desc()).all()
+    # The services the user registered, and those of the service projects they own
+    user = session['portal_user']
+    services = Service.query.filter(db.or_(
+        Service.owner_id == user['id'],
+        Service.access_project_id.in_(owned_project_ids(user))
+    )).order_by(Service.created_at.desc()).all()
     return render_template('my_services.html', services=services,
                            active=health.statuses(current_app._get_current_object(), services))
 
@@ -26,7 +29,7 @@ def delete_service(service_name):
     service = Service.query.filter_by(name=service_name).first_or_404()
 
     me = User.query.get(session['portal_user']['id'])
-    if service.owner_id != session['portal_user']['id'] and not (me and me.role == 'admin'):
+    if not manages_service(session['portal_user'], service) and not (me and me.role == 'admin'):
         return jsonify({"error": "Not authorized to delete this service."}), 403
     if service.status == 'retired' and not (me and me.role == 'admin'):
         # Deleting it would free its service project for a new service

@@ -5,7 +5,7 @@ from flask import Blueprint, request, session, render_template, current_app, abo
 
 import health
 
-from access import current_user, can_use_service
+from access import current_user, can_use_service, manages_service
 from models import Service, User
 from fabric_auth import log_auth_attempt
 
@@ -88,8 +88,8 @@ def service_page(service_name):
 
     user = current_user()
     if service.status != 'active':
-        # Waiting for approval, rejected or retired: only its owner and admins can look at it
-        if not user or not (user['id'] == service.owner_id or _is_admin(user)):
+        # Waiting for approval, rejected or retired: only its owners and admins can look at it
+        if not user or not (manages_service(user, service) or _is_admin(user)):
             abort(404)
 
     if service.auth_mode == 'link':

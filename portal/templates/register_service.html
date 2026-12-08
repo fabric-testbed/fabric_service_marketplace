@@ -36,8 +36,8 @@
 
         <div id="new-service-steps">
 
-        <!-- Step 2: where the service runs, and whether it has a web interface of its own.
-             There are no service types: the fields below follow from these answers. -->
+        <!-- Step 2: where the service runs. There are no service types: the fields
+             below follow from the answers. -->
         <div class="card mb-3">
             <div class="card-header"><strong>2. Where does it run?</strong></div>
             <div class="card-body">
@@ -45,8 +45,7 @@
                     <input class="form-check-input" type="radio" name="hosting" id="hosting-fabnet" value="fabnet" checked>
                     <label class="form-check-label" for="hosting-fabnet">
                         <strong>On FABRIC nodes, over FABnet</strong>
-                        <div class="form-text mt-0">Your nodes' FABnetv6 or FABNetv4 addresses, on one site or many.
-                            FABnet is not reachable from users' browsers: the Marketplace gateway calls your service.</div>
+                        <div class="form-text mt-0">Your nodes' FABnetv6 or FABNetv4 addresses, on one site or many.</div>
                     </label>
                 </div>
                 <div class="form-check">
@@ -57,32 +56,47 @@
                     </label>
                 </div>
 
-                <label class="form-label mt-3 mb-1"><strong>Does it have its own web interface?</strong></label>
-                <div class="form-check">
-                    <input class="form-check-input" type="radio" name="web-interface" id="web-interface-no" value="no" checked>
-                    <label class="form-check-label" for="web-interface-no">
-                        No: it is an API, a tool or a program
-                        <div class="form-text mt-0">Users call it from its page here. You run a small Flask app
-                            (generated below) that takes their requests and passes them to your service.</div>
-                    </label>
-                </div>
-                <div class="form-check">
-                    <input class="form-check-input" type="radio" name="web-interface" id="web-interface-yes" value="yes">
-                    <label class="form-check-label" for="web-interface-yes">
-                        Yes: a website users open in their browser
-                        <div class="form-text mt-0">It signs users in with their FABRIC account or token.</div>
-                    </label>
-                </div>
-                <div class="alert alert-info mt-3 mb-0 py-2 small d-none" id="fabnet-web-note">
-                    <strong>Browsers cannot reach FABnet,</strong> so users cannot open a web interface on your
-                    nodes. Put the Flask app below in front of it: users call it from the service's page
-                    here, through the gateway, and your app calls your service on the node. To offer the web
-                    interface itself, run it at a public address instead.
+                <!-- On FABnet -->
+                <div class="mt-3" id="nodes-section">
+                    <div class="alert alert-info py-2 small">
+                        <strong>Browsers cannot reach FABnet.</strong> Users call your service from its page
+                        here: the Marketplace gateway passes their requests to a small Flask app on your nodes
+                        (generated below), and your app calls your service. This also holds for a service with
+                        a web interface of its own; to offer that interface itself, run it at a public address.
+                    </div>
+                    <label class="form-label" id="nodes-label">Nodes</label>
+                    <div id="nodes-list" role="group" aria-labelledby="nodes-label"></div>
+                    <button type="button" id="add-node-btn" class="btn btn-outline-secondary btn-sm mt-2">
+                        + Add Node
+                    </button>
+                    <div class="form-text">
+                        The nodes in your slice where the Flask app will run (at most 10), with their FABnet
+                        address and the port the app listens on.
+                    </div>
                 </div>
 
-                <div class="mt-3 d-none" id="public-address-section">
-                    <label class="form-label" for="svc-link-url" id="svc-link-url-label">Web address of the service</label>
-                    <input type="url" id="svc-link-url" class="form-control" placeholder="https://myservice.example.org">
+                <!-- At a public address -->
+                <div class="mt-3 d-none" id="public-section">
+                    <fieldset>
+                        <legend class="form-label fs-6 mb-1"><strong>Does it have its own web interface?</strong></legend>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="web-interface" id="web-interface-no" value="no" checked>
+                            <label class="form-check-label" for="web-interface-no">
+                                No: it is an API, a tool or a program
+                                <div class="form-text mt-0">Users call it from its page here. You run a small Flask app
+                                    (generated below) that takes their requests and passes them to your service.</div>
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="web-interface" id="web-interface-yes" value="yes">
+                            <label class="form-check-label" for="web-interface-yes">
+                                Yes: a website users open in their browser
+                                <div class="form-text mt-0">It signs users in with their FABRIC account or token.</div>
+                            </label>
+                        </div>
+                    </fieldset>
+                    <label class="form-label mt-3" for="svc-link-url" id="svc-link-url-label">Web address of the service</label>
+                    <input type="url" id="svc-link-url" class="form-control" maxlength="500" placeholder="https://myservice.example.org">
                     <div class="form-text" id="svc-link-url-help"></div>
                 </div>
             </div>
@@ -104,11 +118,11 @@
                                    placeholder="fabric-llm-service">
                             </div>
                         <div class="form-text">Filled in from the name. Lowercase letters, numbers and
-                            hyphens; it cannot be changed later.</div>
+                            hyphens; it cannot be changed later. <span id="svc-name-status"></span></div>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label" for="svc-desc">Description</label>
-                        <input type="text" id="svc-desc" class="form-control"
+                        <input type="text" id="svc-desc" class="form-control" maxlength="600"
                                placeholder="Brief description of your service">
                         <div class="form-text">One line, shown on the service's card.</div>
                     </div>
@@ -136,40 +150,31 @@
                                 FABRIC forum.</div>
                         </div>
                     </div>
-                    <div class="col-12" id="nodes-section">
-                        <label class="form-label">Slice Nodes</label>
-                        <div id="nodes-list"></div>
-                        <button type="button" id="add-node-btn" class="btn btn-outline-secondary btn-sm mt-2">
-                            + Add Node
-                        </button>
-                        <div class="form-text">
-                            Add the nodes in your slice where your Flask app will run, with their FABnet
-                            address and the port the app listens on.
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>
 
-        <!-- Widget (single, always Input Form) -->
+        <!-- Step 4: the one form users fill in on the service's page -->
         <div class="card mb-3" id="widget-section">
-            <div class="card-header"><strong>Widget</strong></div>
+            <div class="card-header"><strong>4. What users fill in</strong></div>
             <div class="card-body" id="widget-canvas">
-                <!-- Single widget card is added here dynamically on load -->
+                <!-- The form's settings are added here on load -->
             </div>
         </div>
 
-        <!-- Live code preview -->
+        <!-- Step 5: live preview of the app the owner runs -->
         <div class="card mb-3" id="preview-section">
             <div class="card-header d-flex justify-content-between align-items-center">
-                <strong>Flask App Preview</strong>
+                <strong>5. Your Flask app</strong>
                 <div>
-                    <span class="badge bg-secondary me-2" id="preview-status">Idle</span>
+                    <span class="badge bg-secondary me-2" id="preview-status" aria-live="polite">Idle</span>
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="preview-copy-btn">Copy</button>
                 </div>
             </div>
             <div class="card-body p-0">
-                <pre class="mb-0 p-3 bg-light" style="max-height: 400px; overflow: auto;"><code id="preview-code" class="small text-muted">Configure the widget above to see the generated Flask code.</code></pre>
+                <div class="form-text px-3 pt-2">You get this code again after you submit, with the steps to
+                    set it up. It changes as you fill in step 4.</div>
+                <pre class="mb-0 p-3 bg-light" style="max-height: 400px; overflow: auto;"><code id="preview-code" class="small text-muted">Fill in step 4 to see the generated Flask code.</code></pre>
             </div>
         </div>
 
@@ -177,8 +182,10 @@
         <div class="alert alert-warning small" id="review-note">
             <strong>Security review.</strong>
             {% if edit_mode %}
-            Changing where the service runs or its address sends it for security review again: it is not
-            listed until an admin approves it. Other changes are saved at once.
+            Changing where the service runs (its nodes, ports or address) or the endpoint and method
+            that is called sends it for security review again: it is taken off the list, and cannot be
+            used, until an admin approves it. You are asked before that happens. Other changes are
+            saved at once.
             {% else %}
             Every service is reviewed by the FABRIC team before it is listed, wherever it runs.
             {% if review_ticket_auto %}Submitting files the review on the FABRIC help desk for you.{% else %}When you

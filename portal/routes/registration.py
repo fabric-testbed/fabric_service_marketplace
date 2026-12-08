@@ -6,10 +6,10 @@ from datetime import datetime
 from urllib.parse import urlparse, urlencode
 
 from sqlalchemy.orm.attributes import flag_modified
-from flask import Blueprint, request, jsonify, session, redirect, render_template, current_app, url_for
+from flask import Blueprint, request, jsonify, session, redirect, render_template, current_app, url_for, abort
 
 import jira_client
-from access import author_page, author_api
+from access import author_page, author_api, manages_service
 from sqlalchemy.exc import IntegrityError
 
 import public_client
@@ -29,7 +29,29 @@ MAX_DETAILS_LENGTH = 4000   # the longer "About this service" text
 # Widget endpoints are paths on the service node, e.g. /api/service_config or /v1/measure
 ENDPOINT_RE = re.compile(r'^/[A-Za-z0-9_\-./]+$')
 # Help desk ticket of a web service's security review, e.g. ABC-123
+# Names of a widget's input fields and keys of its results: they become variable names
+# and keys in the generated app, and parameter names in the calls to the service
+FIELD_NAME_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,49}$')
+COLOR_RE = re.compile(r'^#[0-9A-Fa-f]{6}$')
+MAX_DESCRIPTION_LENGTH = 600
+MAX_LABEL_LENGTH = 200       # labels and help texts of a widget
+MAX_INSTRUCTIONS_LENGTH = 2000
+MAX_FIELDS = 30              # input fields, and results, of a widget
+MAX_NODES = 10
+MAX_WIDGETS = 5
 TICKET_RE = re.compile(r'\b([A-Z][A-Z0-9_]{1,19}-[0-9]{1,9})\b')
+
+
+class FieldError(str):
+    """A problem with what the owner entered, and the form field it is about."""
+    def __new__(cls, message, field=None):
+        error = super().__new__(cls, message)
+        error.field = field
+        return error
+
+
+def _error_json(error):
+    return {"error": str(error), "field": getattr(error, 'field', None)}
 
 
 def _review_ticket(value):
@@ -59,18 +81,19 @@ def _validate_projects(access_project_ids, service):
     project may register it. (An edit may keep the project the service has.)"""
     if (not isinstance(access_project_ids, list) or len(access_project_ids) != 1
             or not isinstance(access_project_ids[0], str) or not access_project_ids[0].strip()):
-        return "Choose the service project this service belongs to."
+        return FieldError("Choose the service project this service belongs to.", 'project')
     project = access_project_ids[0]
     owned = {p['uuid'] for p in _owned_service_projects()}
     if project not in owned and project != service.access_project_id:
-        return "Choose a service project that you own."
+        return FieldError("Choose a service project that you own.", 'project')
     # One service per service project. A service keeps the project it has (some
     # registered before this rule share one); choosing another needs a free one.
     if project != service.access_project_id and current_app.config['ONE_SERVICE_PER_PROJECT']:
         other = _service_using_project(project, service)
         if other:
-            return (f"The service project already has a service, {other.display_name}. Each service "
-                    "project has one service: choose another project or request a new one.")
+            return FieldError(
+                f"The service project already has a service, {other.display_name}. Each service "
+                "project has one service: choose another project or request a new one.", 'project')
     return None
 
 
@@ -128,83 +151,135 @@ def _set_project(service, access_project_ids):
         service.access_project_name = names[service.access_project_id]
 
 
+def _text(value, limit):
+    """Is this a one-line text of at most `limit` characters (or nothing)?"""
+    return value is None or (isinstance(value, str) and len(value) <= limit
+                             and not any(ord(c) < 32 for c in value))
+
+
+def _validate_fields(fields, name_key, text_keys, what):
+    """A widget's input fields or results: a list of {name_key: identifier, texts...}."""
+    if fields is None:
+        return None
+    if not isinstance(fields, list) or len(fields) > MAX_FIELDS or not all(isinstance(f, dict) for f in fields):
+        return FieldError(f"A form can have at most {MAX_FIELDS} {what}.", 'widget')
+    names = []
+    for f in fields:
+        name = f.get(name_key)
+        if not isinstance(name, str) or not FIELD_NAME_RE.match(name):
+            return FieldError(
+                f"'{str(name)[:60]}' cannot be used as a name: use letters, digits and _ only, not "
+                f"starting with a digit (e.g. start_time). The label next to it can be any text.", 'widget')
+        if name in names:
+            return FieldError(f"The name '{name}' is used twice.", 'widget')
+        names.append(name)
+        if not all(_text(f.get(k), MAX_LABEL_LENGTH) for k in text_keys):
+            return FieldError(f"Labels and help texts can be at most {MAX_LABEL_LENGTH} characters, on one line.",
+                              'widget')
+    return None
+
+
 def _validate_widgets(widgets):
-    if not widgets:
-        return "At least one widget is required."
+    # The form registers one; services registered through the API may have a few
+    if (not isinstance(widgets, list) or not 1 <= len(widgets) <= MAX_WIDGETS
+            or not all(isinstance(w, dict) for w in widgets)):
+        return FieldError("Describe the form users fill in: its title and endpoint.", 'widget')
+    if len({w.get('id') for w in widgets if isinstance(w.get('id'), str)}) != len(widgets):
+        return FieldError("Each form needs its own ID.", 'widget')
     for w in widgets:
         endpoint = w.get('endpoint', '')
-        if not ENDPOINT_RE.match(endpoint) or '..' in endpoint or '//' in endpoint:
-            return (f"Invalid endpoint '{endpoint}'. Use a path on your node like "
-                    f"/api/service_config or /v1/measure (letters, digits, - _ . /).")
+        if not isinstance(endpoint, str) or not ENDPOINT_RE.match(endpoint) or '..' in endpoint or '//' in endpoint:
+            return FieldError(f"Invalid endpoint '{str(endpoint)[:80]}'. Use a path on your node like "
+                              f"/api/service_config or /v1/measure (letters, digits, - _ . /).", 'endpoint')
+        if len(endpoint) > 200:
+            return FieldError("The endpoint can be at most 200 characters.", 'endpoint')
         if endpoint.rstrip('/') == '/health':
-            return "/health is used by the app's health check; choose another endpoint."
+            return FieldError("/health is used by the app's health check; choose another endpoint.", 'endpoint')
         if w.get('method') not in ('GET', 'POST'):
-            return "Widget method must be GET or POST."
+            return FieldError("Widget method must be GET or POST.", 'widget')
+        if not isinstance(w.get('id'), str) or not FIELD_NAME_RE.match(w['id']):
+            return FieldError("The form has no valid ID.", 'widget')
+        label = w.get('label')
+        if not isinstance(label, str) or not label.strip() or not _text(label, MAX_LABEL_LENGTH):
+            return FieldError(f"Give the form a title (at most {MAX_LABEL_LENGTH} characters).", 'label')
+        instructions = w.get('instructions')
+        if instructions is not None and (not isinstance(instructions, str)
+                                         or len(instructions) > MAX_INSTRUCTIONS_LENGTH):
+            return FieldError(f"The instructions can be at most {MAX_INSTRUCTIONS_LENGTH} characters.", 'widget')
+        error = (_validate_fields(w.get('input_fields'), 'name', ('label', 'help_text'), 'input fields')
+                 or _validate_fields(w.get('output_fields'), 'key', ('label', 'description'), 'results'))
+        if error:
+            return error
     return None
 
 
 def _validate_nodes(nodes):
     if not nodes or not isinstance(nodes, list) or not all(
-        n.get('name') and n.get('ipv6') and n.get('port') for n in nodes
+        isinstance(n, dict) and n.get('name') and n.get('ipv6') and n.get('port') for n in nodes
     ):
-        return "Add at least one node; each node needs a name, an address and a port."
+        return FieldError("Add at least one node; each node needs a name, an address and a port.", 'nodes')
+    if len(nodes) > MAX_NODES:
+        return FieldError(f"A service can have at most {MAX_NODES} nodes.", 'nodes')
 
     # Node addresses must be inside a service node network (FABnetv6 or FABNetv4)
     networks = [ipaddress.ip_network(v.strip(), strict=False)
                 for v in current_app.config['SERVICE_NODE_NETWORK'].split(',') if v.strip()]
-    for n in nodes:
+    for i, n in enumerate(nodes):
+        if not isinstance(n['name'], str) or not _text(n['name'], 80):
+            return FieldError("A node's name can be at most 80 characters.", f'node:{i}:name')
         try:
             address = ipaddress.ip_address(str(n['ipv6']).strip())
         except ValueError:
-            return f"Node {n['name']}: '{n['ipv6']}' is not an IP address."
+            return FieldError(f"Node {n['name']}: '{str(n['ipv6'])[:80]}' is not an IP address.", f'node:{i}:address')
         # Same version only: an IPv4 address is never "in" an IPv6 network
         if not any(address.version == net.version and address in net for net in networks):
             allowed = ' or '.join(str(net) for net in networks)
-            return (f"Node {n['name']}: {address} is not a FABnet address. "
-                    f"It must be inside {allowed}.")
+            return FieldError(f"Node {n['name']}: {address} is not a FABnet address. "
+                              f"It must be inside {allowed}.", f'node:{i}:address')
         n['ipv6'] = str(address)
         try:
             port = int(n['port'])
             if port < 1 or port > 65535:
                 raise ValueError
         except (ValueError, TypeError):
-            return f"Invalid port for node {n['name']}"
-    return None
-
-
-def _validate_link_url(url):
-    parsed = urlparse(url or '')
-    if parsed.scheme not in ('http', 'https') or not parsed.netloc:
-        return "Enter the service's web address, starting with https://"
+            return FieldError(f"Invalid port for node {n['name']}", f'node:{i}:port')
+        n['port'] = port
     return None
 
 
 def _validate_public_address(url, api):
     """A public service's address: the web address users open, or (`api`) the base
-    address the portal calls with the user's token, which must be HTTPS. Its host is
-    a DNS name or a public IP address, never a FABnet or private one."""
-    url = (url or '').strip()
+    address the portal calls with the user's token. HTTPS only: users sign in with
+    FABRIC there, or their FABRIC token is sent to it. Its host is a DNS name or a
+    public IP address, never a FABnet or private one."""
+    def bad(message):
+        return FieldError(message, 'link_url')
+    if not isinstance(url, str) or len(url) > 500:
+        return bad("Enter the service's web address, starting with https://")
     parsed = urlparse(url)
-    if api and parsed.scheme != 'https' and not (
+    if parsed.scheme != 'https' and not (
             parsed.scheme == 'http' and current_app.config['PUBLIC_SERVICE_ALLOW_PRIVATE']):
-        return ("Enter the address of your service's API, starting with https:// (the portal "
-                "sends users' FABRIC tokens to it), e.g. https://api.example.org:8443")
-    error = _validate_link_url(url)
-    if error:
-        return error
-    if parsed.username or parsed.password:
-        return "The address cannot contain a user name or password."
-    if api and (parsed.query or parsed.fragment):
-        return "Give the base address only, without ? or #: the endpoint goes in the widget."
+        if api:
+            return bad("Enter the address of your service's API, starting with https:// (the portal "
+                       "sends users' FABRIC tokens to it), e.g. https://api.example.org:8443")
+        return bad("Enter the service's web address, starting with https:// (users sign in "
+                   "there with their FABRIC account).")
     try:
-        parsed.port
+        port, host = parsed.port, parsed.hostname
     except ValueError:
-        return "The port in the address is not valid."
+        return bad("The port in the address is not valid.")
+    if not host:
+        return bad("Enter the service's web address, starting with https://")
+    if parsed.username or parsed.password:
+        return bad("The address cannot contain a user name or password.")
+    if api and (parsed.query or parsed.fragment):
+        return bad("Give the base address only, without ? or #: the endpoint goes in the widget.")
     try:
-        ip = ipaddress.ip_address(parsed.hostname.strip('[]'))
+        ip = ipaddress.ip_address(host.strip('[]'))
     except ValueError:
         return None   # a DNS name: checked again on every call (public_client)
-    return public_client.address_problem(ip)
+    problem = public_client.address_problem(ip)
+    return bad(problem) if problem else None
 
 
 def _input_mode(data):
@@ -216,7 +291,7 @@ def _input_mode(data):
         return None, None, "Unknown access mode."
     hosting = data.get('hosting') or ('public' if auth_mode == 'link' else 'fabnet')
     if hosting not in SERVICE_HOSTINGS:
-        return None, None, "Choose where the service runs: on FABRIC nodes or at a public address."
+        return None, None, FieldError("Choose where the service runs: on FABRIC nodes or at a public address.")
     web_interface = data.get('web_interface')
     if web_interface is None:
         web_interface = auth_mode == 'link'
@@ -252,18 +327,27 @@ def _apply_service_input(service, data):
         return "This web service request is waiting for its security review; an admin adds its details.", False
     # The name people see; the short name (service.name) is the one in the address
     title = data.get('title') or ''
-    if not isinstance(title, str) or len(title.strip()) > MAX_TITLE_LENGTH:
-        return f"The service name can be at most {MAX_TITLE_LENGTH} characters.", False
+    if not isinstance(title, str) or not _text(title.strip(), MAX_TITLE_LENGTH):
+        return FieldError(f"The service name can be at most {MAX_TITLE_LENGTH} characters.", 'title'), False
+    description = data.get('description') or ''
+    if not isinstance(description, str) or not _text(description.strip(), MAX_DESCRIPTION_LENGTH):
+        return FieldError(f"The description is one line of at most {MAX_DESCRIPTION_LENGTH} characters; "
+                          "longer text goes in \"About this service\".", 'description'), False
     details = data.get('details') or ''
     if not isinstance(details, str) or len(details) > MAX_DETAILS_LENGTH:
-        return f"The text about the service can be at most {MAX_DETAILS_LENGTH} characters.", False
+        return FieldError(f"The text about the service can be at most {MAX_DETAILS_LENGTH} characters.",
+                          'details'), False
+    icon_color = data.get('icon_color') or '#3B82F6'
+    if not isinstance(icon_color, str) or not COLOR_RE.match(icon_color):
+        return FieldError("The icon color must look like #3B82F6."), False
     title = title.strip()
     before = _location(service) if service.id is not None else None
 
     access_project_ids = data.get('access_project_ids') or []
     widgets = data.get('widgets') or []
     nodes = data.get('nodes') or []
-    url = (data.get('link_url') or '').strip()
+    url = data.get('link_url') or ''
+    url = url.strip() if isinstance(url, str) else url
     if auth_mode == 'link':
         error = (_validate_projects(access_project_ids, service)
                  or _validate_public_address(url, api=False))
@@ -291,9 +375,9 @@ def _apply_service_input(service, data):
     service.auth_mode = auth_mode
     service.title = title or None
     service.allow_owner_email = data.get('allow_owner_email') is True
-    service.description = data.get('description', '')
+    service.description = description.strip()
     service.details = details.strip() or None
-    service.icon_color = data.get('icon_color', '#3B82F6')
+    service.icon_color = icon_color
 
     # A retired one stays retired (only an admin restores it; update_service refuses it)
     needs_review = service.status != 'retired' and (
@@ -307,6 +391,10 @@ def _apply_service_input(service, data):
 
 
 RETIRED = "This service was retired by an admin and cannot be changed. Ask an admin to restore it."
+
+REVIEW_AGAIN = ("This changes where the service runs or which endpoint is called, so it needs a new "
+                "security review: the service is taken off the list, and cannot be used, until an "
+                "admin approves it again.")
 
 PROJECT_TAKEN = ("The service project already has a service: another one was registered "
                  "under it just now. Choose another project or request a new one.")
@@ -428,7 +516,7 @@ def _template_for(service):
     projects = (json.loads(service.access_project_ids_json)
                 if service.access_project_ids_json else [service.access_project_id])
     return generate_flask_template(json.loads(service.canvas_json), port,
-                                   allowed_projects=projects)
+                                   allowed_projects=projects, public=service.hosting == 'public')
 
 
 @registration_bp.route('/register_service')
@@ -467,7 +555,7 @@ def register_service():
     )
     error, _ = _apply_service_input(service, data)
     if error:
-        return jsonify({"error": error}), 400
+        return jsonify(_error_json(error)), 400
     error = _send_for_review(service)
     if error:
         return jsonify({"error": error}), 502
@@ -483,6 +571,16 @@ def register_service():
         "url": f"/available_services/{service_name}",
         "flask_template": _template_for(service)
     }), 201
+
+
+@registration_bp.route('/api/service_name_available')
+@author_api
+def service_name_available():
+    """Is this page address free? Asked by the form while the owner types."""
+    name = request.args.get('name', '').strip().lower()
+    free = (bool(SERVICE_NAME_RE.match(name)) and name not in RESERVED_NAMES
+            and not Service.query.filter_by(name=name).first())
+    return jsonify({"available": free}), 200
 
 
 def _send_for_review(service):
@@ -509,9 +607,12 @@ def preview_template():
     except (TypeError, ValueError):
         port = 8080
     try:
-        template = generate_flask_template(
-            data.get('widgets', []), port,
-            allowed_projects=data.get('access_project_ids') or [])
+        widgets, projects = data.get('widgets') or [], data.get('access_project_ids') or []
+        if _validate_widgets(widgets) or not (isinstance(projects, list)
+                                              and all(isinstance(p, str) for p in projects)):
+            return jsonify({"error": str(_validate_widgets(widgets) or "Unknown project.")}), 400
+        template = generate_flask_template(widgets, port, allowed_projects=projects,
+                                           public=_input_mode(data)[0] == 'public')
         return jsonify({"template": template}), 200
     except Exception:
         return jsonify({"error": "Failed to generate template"}), 500
@@ -521,7 +622,7 @@ def preview_template():
 @author_page
 def edit_service_page(service_name):
     service = Service.query.filter_by(name=service_name).first_or_404()
-    if service.owner_id != session['portal_user']['id'] or service.status == 'retired':
+    if not manages_service(session['portal_user'], service) or service.status == 'retired':
         # A retired service cannot be edited (see update_service): its page says why
         return redirect(url_for('services.service_page', service_name=service.name))
 
@@ -561,7 +662,7 @@ def update_service():
     service = Service.query.filter_by(name=service_name).first()
     if not service:
         return jsonify({"error": "Service not found."}), 404
-    if service.owner_id != session['portal_user']['id']:
+    if not manages_service(session['portal_user'], service):
         return jsonify({"error": "You don't own this service."}), 403
     # Lock the service first, and only while it is not retired: changing a retired one
     # (its project above all, which would free the old one for a new service) would get
@@ -581,10 +682,16 @@ def update_service():
         db.session.rollback()
         return jsonify({"error": RETIRED}), 403
 
+    was_active = service.status == 'active'
     error, needs_review = _apply_service_input(service, data)
     if error:
         db.session.rollback()
-        return jsonify({"error": error}), 400
+        return jsonify(_error_json(error)), 400
+    if needs_review and was_active and data.get('confirm_review') is not True:
+        # The change takes a listed service off the list until an admin approves it
+        # again: nothing is saved until its owner says that is what they want
+        db.session.rollback()
+        return jsonify({"confirm_review": True, "error": REVIEW_AGAIN}), 409
     if needs_review:
         error = _send_for_review(service)
         if error:
@@ -602,6 +709,10 @@ def update_service():
 @author_page
 def register_success(service_name):
     service = Service.query.filter_by(name=service_name).first_or_404()
+    me = User.query.get(session['portal_user']['id'])
+    if not manages_service(session['portal_user'], service) and not (me and me.role == 'admin'):
+        # It shows the service's nodes and its review request (with the owner's email)
+        abort(404)
     nodes = json.loads(service.nodes_json) if service.nodes_json else []
     return render_template('register_success.html',
                            service=service, nodes=nodes,
