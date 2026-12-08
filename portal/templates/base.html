@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+{% from "_copy.html" import project_lead_uuid %}
 <html lang="en" data-bs-theme="light" data-theme-pref="light">
 <head>
     <meta charset="UTF-8">
@@ -82,6 +83,9 @@
                                 {% endfor %}
                                 {% if service_project_request_url %}
                                 <li><a class="dropdown-item small" id="request-service-project-link" href="{{ service_project_request_url }}" target="_blank" rel="noopener">Request a{{ 'nother' if current_user.service_projects else '' }} service project &#8599;</a></li>
+                                {% if current_user.uuid %}
+                                <li class="dropdown-item-text small" id="request-service-project-uuid">{{ project_lead_uuid(current_user) }}</li>
+                                {% endif %}
                                 {% endif %}
                                 <li><a class="dropdown-item topbar-panel-danger" href="#" id="logout-link">Log out</a></li>
                             </ul>
@@ -206,6 +210,31 @@
             window.addEventListener('storage', (e) => { if (e.key === KEY) show(kept()); });
             show(kept());
         })();
+
+        // Copy buttons ([data-copy]): values for the help desk form, which a link cannot fill in
+        document.addEventListener('click', async (e) => {
+            const btn = e.target.closest('[data-copy]');
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();          // keep the user menu open
+            const value = btn.getAttribute('data-copy');
+            let copied = false;
+            try {
+                await navigator.clipboard.writeText(value);
+                copied = true;
+            } catch (err) {               // no clipboard API (e.g. not HTTPS)
+                const area = document.createElement('textarea');
+                area.value = value;
+                document.body.appendChild(area);
+                area.select();
+                try { copied = document.execCommand('copy'); } catch (err2) { copied = false; }
+                area.remove();
+            }
+            const label = btn.dataset.label || btn.textContent;
+            btn.dataset.label = label;
+            btn.textContent = copied ? 'Copied' : 'Select and copy it';
+            setTimeout(() => { btn.textContent = label; }, 2000);
+        });
 
         const logoutLink = document.getElementById('logout-link');
         if (logoutLink) {

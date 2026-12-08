@@ -72,8 +72,9 @@ URL, TLS cert, IP allowlist and secret in one call.
 1. **Service project.** Every service belongs to one FABRIC service project, and
    only an owner (or lead, or creator) of that project can register it. Each
    service project has one service (`PORTAL_ONE_SERVICE_PER_PROJECT`). Authors
-   who own none request one on the FABRIC help desk (the form links to it,
-   `PORTAL_SERVICE_PROJECT_REQUEST_URL`), then refresh their projects.
+   who own none request one on the FABRIC help desk form 134 ("New service
+   project"; the portal shows their FABRIC UUID to copy into it), then refresh
+   their projects once a FABRIC admin has created it.
 2. **Where does it run?** On FABRIC nodes over FABnet (FABnetv6 or FABNetv4),
    or at a public address (public IP or DNS name). And: **does it have its own
    web interface?** There are no service types; the form shows the fields that
@@ -83,8 +84,8 @@ URL, TLS cert, IP allowlist and secret in one call.
 
 **Every service gets a security review**, wherever it runs. Submitting the form
 saves the service as *Waiting for security review* and opens the FABRIC help
-desk's security review form, filled in with what was registered (or files the
-review itself, with a help desk account: `PORTAL_JIRA_USER`,
+desk form 134 with the service project filled in; the owner copies the review
+text the portal shows into it (or the portal files the review itself, with a help desk account: `PORTAL_JIRA_USER`,
 `PORTAL_JIRA_API_TOKEN`). An admin approves it on the Admin page, and only then
 is it listed and usable. Changing where an approved service runs (nodes, ports
 or address) or its widget's endpoint or method sends it for review again; other edits are saved at once. Services

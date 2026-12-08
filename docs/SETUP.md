@@ -228,9 +228,14 @@ Check with `curl -sI https://uis.fabric-testbed.net | head -1` on the portal.
 Every service belongs to one FABRIC **service project** that the author owns.
 Authors who own none, or whose service projects all have a service already,
 get no form: Register shows only a **Request a service project** button, which opens the FABRIC help desk form
-(`PORTAL_SERVICE_PROJECT_REQUEST_URL`). Once the project is approved,
-**Refresh my projects** reads their projects again (no new login while the
-FABRIC sign-in is valid).
+(`PORTAL_WEB_SERVICE_REVIEW_URL`, request type 134). The user chooses *New service
+project*, types the project's name and pastes their FABRIC UUID as **Project
+Lead UUID**: the portal shows it with a Copy button next to every *Request a
+service project* link (user menu, Register, My Services). A FABRIC admin creates
+the project by hand. Once it exists, **Refresh my projects** reads their
+projects again (no new login while the FABRIC sign-in is valid).
+`PORTAL_SERVICE_PROJECT_REQUEST_URL` (form 41) is no longer used; form 41 stays
+in Jira for the main FABRIC portal.
 
 ### Registering: where it runs, and the security review
 
@@ -247,11 +252,15 @@ has its own web interface**:
 **Every service gets a security review.** Submitting saves it as *Waiting for
 security review* (not listed; only the owner and admins see its page) and:
 
-- **Filed by the owner** (default): the help desk's security review form
-  (`PORTAL_WEB_SERVICE_REVIEW_URL`) opens in a new tab with `summary` and
-  `description` filled in (service, project, requester, where it runs, its
-  endpoints). The success page and My Services link to it in case the tab was
-  blocked.
+- **Filed by the owner** (default): the help desk form
+  (`PORTAL_WEB_SERVICE_REVIEW_URL`, request type 134) opens in a new tab with
+  its Service Project UUID filled in: `?customfield_10058=<project uuid>`, the
+  field ID set by `PORTAL_JIRA_PROJECT_UUID_FIELD`. The Jira customer portal
+  fills only request-type fields from a link, and only by field ID; the
+  questions of the form's attached JSM Form never fill. So the success page
+  shows the review text (service, project, requester, where it runs, its
+  endpoints) and the project UUID, each with a Copy button, and My Services
+  links to the form with a *Copy review text* button.
 - **Filed by the portal** when `PORTAL_JIRA_USER` and `PORTAL_JIRA_API_TOKEN`
   are set in `portal.env` (an Atlassian account with access to the help desk
   and an API token from https://id.atlassian.com/manage-profile/security/api-tokens):

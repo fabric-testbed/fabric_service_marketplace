@@ -63,16 +63,16 @@ class Config:
     # shared a project keep it; only new registrations and project changes are checked.
     ONE_SERVICE_PER_PROJECT = os.environ.get('PORTAL_ONE_SERVICE_PER_PROJECT', 'true').strip().lower() not in ('0', 'false', 'no')
 
-    # Registering a service, step 1: every service needs a FABRIC service project.
-    # Users who own none ask for one with this form (FABRIC help desk).
-    SERVICE_PROJECT_REQUEST_URL = os.environ.get(
-        'PORTAL_SERVICE_PROJECT_REQUEST_URL',
-        'https://fabric-testbed.atlassian.net/servicedesk/customer/portal/2/group/11/create/41').strip()
-    # Every service needs a security review. Without a help desk account (below) the
-    # portal opens this form for the owner, filled in with what they registered.
+    # Every request to the FABRIC help desk goes through one form, request type 134 on
+    # help portal 2: the security review of a new or changed service, and asking for
+    # a new service project (the requester copies their FABRIC UUID into it).
     WEB_SERVICE_REVIEW_URL = os.environ.get(
         'PORTAL_WEB_SERVICE_REVIEW_URL',
         'https://fabric-testbed.atlassian.net/servicedesk/customer/portal/2/group/52/create/134').strip()
+    # The form's request-type field that the review link fills with the service
+    # project's UUID (?customfield_10058=<uuid>). The customer portal fills only
+    # request-type fields from a link, and only by field ID. Empty = no pre-filling.
+    JIRA_PROJECT_UUID_FIELD = os.environ.get('PORTAL_JIRA_PROJECT_UUID_FIELD', 'customfield_10058').strip()
     # Filing that review automatically (jira_client.py): a help desk account and API
     # token, the service desk and the request type of the security review form
     # (".../portal/2/group/52/create/134" = service desk 2, request type 134).

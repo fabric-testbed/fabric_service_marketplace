@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_copy.html" import project_lead_uuid %}
 {% block title %}Request a service project - FABRIC Service Marketplace{% endblock %}
 {% block content %}
 <div class="row justify-content-center mt-5">
@@ -18,8 +19,9 @@
             </p>
             {% endif %}
             <ol class="mb-3">
-                <li>Request a service project on the FABRIC help desk. Give it the service's name and say
-                    what the service does.</li>
+                <li>Request a service project on the FABRIC help desk: choose "New service project", give
+                    the project's name, paste your FABRIC UUID as Project Lead UUID and say what the
+                    service does. A FABRIC admin creates the project.</li>
                 <li>Once it is approved, refresh your projects here and register your service.</li>
             </ol>
             {% if service_project_request_url %}
@@ -27,6 +29,7 @@
                 Request a service project &#8599;
             </a>
             {% endif %}
+            {% if service_project_request_url %}<div class="my-2">{{ project_lead_uuid(current_user) }}</div>{% endif %}
             {% if current_user and current_user.signed_in_with == 'fabric' %}
             <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('auth.fabric_login_start', next=request.path) }}">Refresh my projects</a>
             {% else %}

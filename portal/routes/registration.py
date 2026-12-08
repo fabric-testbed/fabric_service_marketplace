@@ -378,21 +378,29 @@ def _file_review(service):
 
 
 def review_form_url(service):
-    """The help desk's security review form for the review a service needs now, with
-    what the portal knows in its address for pre-filling. None when it needs none or
-    the portal files reviews itself."""
+    """The help desk form for the review a service needs now, its Service Project UUID
+    field filled in from the link. The form's other questions cannot be filled from a
+    link: the owner copies the review text (review_text) into them. None when it needs
+    no review or the portal files reviews itself."""
     form = current_app.config['WEB_SERVICE_REVIEW_URL']
-    text = _review_text(service) if form else None
-    if not text or jira_client.enabled():
+    if not form or jira_client.enabled() or not _review_text(service):
         return None
-    query = urlencode({"summary": text[0], "description": text[1]})
-    return f"{form}{'&' if '?' in form else '?'}{query}"
+    field = current_app.config['JIRA_PROJECT_UUID_FIELD']
+    if not field or not service.access_project_id:
+        return form
+    return f"{form}{'&' if '?' in form else '?'}{urlencode({field: service.access_project_id})}"
+
+
+def review_text(service):
+    """The security review a service needs now, as text to copy into the form; None if none."""
+    text = _review_text(service)
+    return f"{text[0]}\n\n{text[1]}" if text else None
 
 
 @registration_bp.app_context_processor
 def _review_form_helper():
-    # Pages that list web services waiting for approval link to their review form
-    return {'review_form_url': review_form_url}
+    # Pages that list services waiting for approval link to their review form
+    return {'review_form_url': review_form_url, 'review_text': review_text}
 
 
 def _template_for(service):

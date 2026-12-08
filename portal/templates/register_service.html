@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_copy.html" import project_lead_uuid %}
 {% block title %}{{ 'Edit Service' if edit_mode else 'Register a FABRIC Service' }} - FABRIC Service Marketplace{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
@@ -20,6 +21,7 @@
                     Only the service projects you own are listed, and each one can have one service.
                     {% if service_project_request_url %}
                     Need another one? <a href="{{ service_project_request_url }}" target="_blank" rel="noopener">Request a service project</a>.
+                    <div class="mt-1">{{ project_lead_uuid(current_user) }}</div>
                     {% endif %}
                 </div>
                 <div id="svc-project-note" class="form-text text-danger d-none"></div>
