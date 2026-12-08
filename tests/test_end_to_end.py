@@ -494,6 +494,54 @@ def test_token_direct_calls_from_a_vm(portal, fabric_uis):
         resource = requests.get(url, headers={
             'Authorization': f'Bearer {make_token(CONSUMER, scope="resource")}'})
         assert resource.status_code == 401  # only service tokens are accepted
+        assert 'service token' in resource.json()['error']
+
+        # The node checks the token itself, with the Credential Manager's public keys:
+        def call(token):
+            return requests.get(url, headers={'Authorization': f'Bearer {token}'})
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        assert call(make_token(CONSUMER, key=other_key)).status_code == 401   # signed by someone else
+        assert call(make_token(CONSUMER, lifetime=-60)).status_code == 401    # expired
+        good = make_token(CONSUMER, project=CONSUMER_PROJECT)
+        assert call(good).status_code == 200
+        header, claims, signature = good.split('.')
+        other = make_token(AUTHOR, project=CONSUMER_PROJECT).split('.')[1]
+        assert call(f'{header}.{other}.{signature}').status_code == 401       # claims changed after signing
+        import jwt as pyjwt
+        unsigned = pyjwt.encode(pyjwt.decode(good, options={'verify_signature': False}), None, algorithm='none')
+        assert call(unsigned).status_code == 401                              # not signed at all
+        # A token for another project, or for a project that is not a service project
+        assert call(make_token(TWO_PROJECTS, project=fabric_uis_standin.SECOND_SERVICE_PROJECT)).status_code == 403
+    finally:
+        proc.terminate()
+
+
+def test_node_refuses_a_token_of_a_project_that_is_not_a_service_project(fabric_uis):
+    """Service tokens are issued for service projects: a token that names the allowed
+    project as another type of project is refused."""
+    port = _free_port(socket.AF_INET6, '::1')
+    proc = _start_node_app(EXAMPLE_APP, port, ALLOWED_PROJECTS=fabric_uis_standin.RESEARCH_PROJECT)
+    url = f'http://[::1]:{port}/api/service_config'
+    try:
+        token = make_token(RESEARCHER, project=fabric_uis_standin.RESEARCH_PROJECT)
+        resp = requests.get(url, headers={'Authorization': f'Bearer {token}'})
+        assert resp.status_code == 403, resp.text
+    finally:
+        proc.terminate()
+
+
+def test_node_says_so_when_it_cannot_reach_the_credential_manager(fabric_uis):
+    """Without the Credential Manager's keys no token can be checked: the node answers
+    503, not "invalid token"."""
+    port = _free_port(socket.AF_INET6, '::1')
+    proc = _start_node_app(EXAMPLE_APP, port, ALLOWED_PROJECTS=CONSUMER_PROJECT,
+                           FABRIC_CREDMGR_URL='http://127.0.0.1:9')
+    try:
+        resp = requests.get(f'http://[::1]:{port}/api/service_config',
+                            headers={'Authorization': f'Bearer {make_token(CONSUMER)}'})
+        assert resp.status_code == 503 and 'Cannot reach FABRIC' in resp.json()['error']
+        assert requests.get(f'http://[::1]:{port}/health').status_code == 200
     finally:
         proc.terminate()
 
@@ -698,7 +746,7 @@ def test_public_web_interface_is_registered_pending_then_approved(portal, servic
     login(owner, 'TestAuthor')
 
     page = owner.get('/register_service').get_data(as_text=True)
-    assert '2. Where does it run?' in page and 'name="hosting"' in page
+    assert '3. Where does it run?' in page and 'name="hosting"' in page
     assert 'name="fabric-auth"' in page and 'name="web-interface"' not in page
     assert 'Submit for review' in page
     resp = owner.post('/api/register_service', json={
@@ -814,9 +862,9 @@ def test_public_service_is_linked_and_given_the_token_check_if_it_has_none(porta
     assert resp.status_code == 201, resp.json
     code = resp.json['flask_template']
     compile(code, 'fabric_auth.py', 'exec')
-    assert 'def fabric_user_for(' in code and CONSUMER_PROJECT in code and '@app.route' not in code.split('# ── Example')[0]
+    assert 'def check_fabric_token(' in code and CONSUMER_PROJECT in code and '@app.route' not in code.split('# ── Example')[0]
     page = owner.get('/register_service/success/public-no-check').get_data(as_text=True)
-    assert 'add the FABRIC token check' in page and 'fabric_user_for' in page
+    assert 'add the FABRIC token check' in page and 'check_fabric_token' in page
     assert 'No (its owner was given the code to add' in page   # in the review text
     with portal.app_context():
         saved = Service.query.filter_by(name='public-no-check').one()
@@ -834,10 +882,10 @@ def test_public_service_is_linked_and_given_the_token_check_if_it_has_none(porta
         base, service_name='public-no-check', link_url='https://example.org/api', fabric_auth=True))
     assert resp.status_code == 200 and resp.json['review_needed'] is False, resp.json
     page = owner.get('/register_service/success/public-no-check').get_data(as_text=True)
-    assert 'Nothing to install' in page and 'fabric_user_for' not in page
+    assert 'Nothing to install' in page and 'check_fabric_token' not in page
     # The live preview gives the same code before anything is saved
     preview = owner.post('/api/preview_template', json=dict(base, fabric_auth=False))
-    assert preview.status_code == 200 and 'def fabric_user_for(' in preview.json['template']
+    assert preview.status_code == 200 and 'def check_fabric_token(' in preview.json['template']
 
 
 def test_fabnet_service_that_checks_tokens_itself_gets_no_app(portal, service, node):
@@ -1432,7 +1480,7 @@ def test_node_gets_a_service_token_for_the_service_project(portal, service):
     claims = _claims(token)
     assert claims['uuid'] == TWO_PROJECTS and claims['scope'] == 'service'
     # echo-svc allows CONSUMER_PROJECT, not the user's first service project
-    assert claims['projects'] == [{'uuid': CONSUMER_PROJECT}]
+    assert [(p['uuid'], p['project_type']) for p in claims['projects']] == [(CONSUMER_PROJECT, 'service')]
     assert ISSUED == [(TWO_PROJECTS, CONSUMER_PROJECT, 'FABRIC Service Marketplace: echo-svc')]
 
     # The token is kept for the session: not issued again
@@ -1820,7 +1868,7 @@ def test_registration_steps_and_review_ticket(portal):
     login(owner, 'TestAuthor')
     page = owner.get('/register_service').get_data(as_text=True)
     assert 'Register a FABRIC Service' in page
-    assert '2. Where does it run?' in page
+    assert '3. Where does it run?' in page
     assert 'name="hosting"' in page and 'name="fabric-auth"' in page
     assert 'id="review-note"' in page and 'Submit for review' in page
     assert 'id="svc-review-ticket"' not in page
@@ -2670,7 +2718,7 @@ def test_generated_code_compiles_with_odd_labels(portal):
     assert 'slice VM' in app and 'anyone on FABnet' in app
     assert 'b = 1' not in [line.strip() for line in app.splitlines()]
     for code in (app, check):
-        assert 'def token_scope(' in code and 'def fabric_user(' in code and '__' not in code.replace(
+        assert 'def check_fabric_token(' in code and 'def fabric_user(' in code and 'import requests' not in code and '__' not in code.replace(
             '__name__', '').replace('__main__', '').replace('__import__', '')
     assert 'public address' in check and repr("x'}; import os  #") in check   # a project is only ever a string
 
@@ -2694,3 +2742,22 @@ def test_generated_app_survives_any_field_name():
         assert not {'class', 'request', 'jsonify', 'print', '__import__'} & set(assigned[:-1])
         assert '.get("class")' in body and '.get("start-time")' in body and 'import os' not in assigned
         assert body.count('import os') == 1   # only inside a string literal
+
+
+def test_node_stops_accepting_a_withdrawn_signing_key(fabric_uis, monkeypatch):
+    """The Credential Manager's keys are read again when the kept set is an hour old:
+    a token signed with a key it no longer publishes is then refused."""
+    import importlib.util, jwt as pyjwt
+    monkeypatch.setenv('FABRIC_CREDMGR_URL', fabric_uis)
+    monkeypatch.setenv('ALLOWED_PROJECTS', CONSUMER_PROJECT)
+    spec = importlib.util.spec_from_file_location('example_app_keys', EXAMPLE_APP)
+    node = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(node)
+    token = make_token(CONSUMER, project=CONSUMER_PROJECT)
+    assert node.fabric_user(token)['uuid'] == CONSUMER
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    monkeypatch.setattr(fabric_uis_standin, '_KEY', rsa.generate_private_key(public_exponent=65537, key_size=2048))
+    assert node.fabric_user(token)['uuid'] == CONSUMER       # within the hour: the kept keys
+    node._keys.jwk_set_cache.jwk_set_with_timestamp.timestamp -= 3601
+    assert node.fabric_user(token) is None                    # read again: the key is gone
+    assert node.fabric_user(make_token(CONSUMER, project=CONSUMER_PROJECT))['uuid'] == CONSUMER

@@ -1,7 +1,7 @@
 """
 Example FABRIC service app. Run it on your slice VM (with FABnetv6 attached):
 
-    pip install flask requests
+    pip install flask "pyjwt[crypto]"
     ALLOWED_PROJECTS=<project-uuid>[,<project-uuid>...] python example_app.py
 
 The file has four parts:
@@ -23,14 +23,11 @@ How requests reach the app:
       curl -H "Authorization: Bearer $FABRIC_TOKEN" \\
            "http://[<node ipv6>]:8080/api/service_config?target=x"
 """
-import base64
-import json
 import os
 import platform
-import time
 from functools import wraps
 
-import requests
+import jwt
 from flask import Flask, g, jsonify, request
 
 
@@ -65,45 +62,55 @@ def health():
 CHECK_FABRIC_TOKEN = os.environ.get("CHECK_FABRIC_TOKEN", "true").lower() != "false"
 # Users must belong to at least one of these FABRIC projects (empty = any FABRIC user)
 ALLOWED_PROJECTS = {p.strip() for p in os.environ.get("ALLOWED_PROJECTS", "").split(",") if p.strip()}
-FABRIC_UIS_URL = os.environ.get("FABRIC_UIS_URL", "https://uis.fabric-testbed.net").rstrip("/")
+# FABRIC's Credential Manager issues the tokens and signs them. Its public keys
+# check a token here, without sending it anywhere. They are fetched again every
+# hour, so a key the Credential Manager withdraws stops being accepted.
+FABRIC_CREDMGR_URL = os.environ.get("FABRIC_CREDMGR_URL", "https://cm.fabric-testbed.net").rstrip("/")
 # Only "service" tokens are accepted: a "resource" token can create and delete
 # slices as the user, so users should never send one to a service.
 REQUIRED_SCOPE = "service"
-_cache = {}  # token -> (expires_at, user); avoids asking FABRIC on every request
-
-
-def token_scope(token):
-    """The token's "scope" claim. Its signature is checked by FABRIC in fabric_user()."""
-    try:
-        p = token.split(".")[1]
-        return json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))).get("scope")
-    except (IndexError, ValueError, AttributeError):
-        return None
+_keys = jwt.PyJWKClient(f"{FABRIC_CREDMGR_URL}/credmgr/certs", cache_keys=False,
+                        cache_jwk_set=True, lifespan=3600)
 
 
 def fabric_user(token):
-    """Ask FABRIC who owns this token and which projects they are in. None if invalid."""
-    hit = _cache.get(token)
-    if hit and hit[0] > time.time():
-        return hit[1]
-    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    """Whose token is this? Checks its signature and that it has not expired, and
+    returns the user with the token's scope and service projects. None if the token
+    is not a valid FABRIC token. (A token says what was true when it was issued: a
+    user removed from a project since keeps access until the token expires.)"""
     try:
-        who = requests.get(f"{FABRIC_UIS_URL}/whoami", headers=headers, timeout=10)
-        if who.status_code != 200:
-            return None
-        me = who.json()["results"][0]
-        people = requests.get(f"{FABRIC_UIS_URL}/people/{me['uuid']}?as_self=false",
-                              headers=headers, timeout=10)
-        if people.status_code != 200:
-            return None
-        roles = people.json()["results"][0].get("roles") or []
-    except (requests.RequestException, KeyError, IndexError, ValueError):
+        key = _keys.get_signing_key_from_jwt(token)
+        claims = jwt.decode(token, key.key, algorithms=["RS256"],
+                            options={"require": ["exp"], "verify_aud": False})
+    except jwt.PyJWKClientConnectionError:
+        raise   # the keys could not be fetched: not the token's fault
+    except jwt.PyJWTError:
         return None
-    # Role names look like "<project-uuid>-pm" / "<project-uuid>-po"
-    projects = {r["name"][:-3] for r in roles if r.get("name", "").endswith(("-pm", "-po"))}
-    user = {"uuid": me["uuid"], "name": me.get("name"), "projects": projects}
-    _cache[token] = (time.time() + 300, user)
-    return user
+    if not claims.get("uuid"):
+        return None
+    # A service token is issued for a service project: only those count
+    projects = {p.get("uuid") for p in claims.get("projects") or []
+                if isinstance(p, dict) and p.get("project_type") == "service"}
+    return {"uuid": claims["uuid"], "name": claims.get("name"), "scope": claims.get("scope"),
+            "projects": projects}
+
+
+def check_fabric_token(authorization):
+    """Check a request's Authorization header. Returns (user, None), or
+    (None, (status, message)) when the request must be refused."""
+    if not (authorization or "").startswith("Bearer "):
+        return None, (401, "Missing FABRIC token")
+    try:
+        user = fabric_user(authorization[len("Bearer "):].strip())
+    except jwt.PyJWKClientConnectionError:
+        return None, (503, "Cannot reach FABRIC to check the token; try again")
+    if not user:
+        return None, (401, "Invalid or expired FABRIC token")
+    if user["scope"] != REQUIRED_SCOPE:
+        return None, (401, "Please use a FABRIC service token")
+    if ALLOWED_PROJECTS and not (user["projects"] & ALLOWED_PROJECTS):
+        return None, (403, "Not a member of an allowed project")
+    return user, None
 
 
 def require_auth(f):
@@ -114,25 +121,16 @@ def require_auth(f):
         g.user = None
         if not CHECK_FABRIC_TOKEN:
             return f(*args, **kwargs)
-        auth = request.headers.get("Authorization", "")
-        if not auth.startswith("Bearer "):
-            return jsonify({"error": "Missing FABRIC token"}), 401
-        token = auth[len("Bearer "):].strip()
-        if token_scope(token) != REQUIRED_SCOPE:
-            return jsonify({"error": "Please use a FABRIC service token"}), 401
-        user = fabric_user(token)
-        if not user:
-            return jsonify({"error": "Invalid or expired FABRIC token"}), 401
-        if ALLOWED_PROJECTS and not (user["projects"] & ALLOWED_PROJECTS):
-            return jsonify({"error": "Not a member of an allowed project"}), 403
-        g.user = user
+        g.user, refused = check_fabric_token(request.headers.get("Authorization"))
+        if refused:
+            return jsonify({"error": refused[1]}), refused[0]
         return f(*args, **kwargs)
     return decorated
 
 
 def caller():
     """Who made this request.
-    Check on: verified with FABRIC. Check off: from the portal's X-Fabric-User-*
+    Check on: from their FABRIC token, whose signature was checked. Check off: from the portal's X-Fabric-User-*
     headers (None for direct calls, and a direct caller can fake them)."""
     if g.get("user"):
         return {"uuid": g.user["uuid"], "name": g.user["name"], "verified": True}
@@ -148,11 +146,14 @@ def whoami():
         curl -H "Authorization: Bearer $FABRIC_TOKEN" http://[<node ipv6>]:<port>/whoami"""
     auth = request.headers.get("Authorization", "")
     token = auth[len("Bearer "):].strip() if auth.startswith("Bearer ") else ""
-    user = fabric_user(token) if token else None
+    try:
+        user = fabric_user(token) if token else None
+    except jwt.PyJWKClientConnectionError:
+        return jsonify({"error": "Cannot reach FABRIC to check the token; try again"}), 503
     return jsonify({
         "token_received": bool(token),
-        "token_scope": token_scope(token) if token else None,   # want: "service"
-        "token_valid": bool(user),                              # FABRIC accepted it
+        "token_scope": user["scope"] if user else None,         # want: "service"
+        "token_valid": bool(user),                              # signed by FABRIC, not expired
         "user": {"uuid": user["uuid"], "name": user["name"]} if user else None,
         "in_allowed_project": bool(user and (not ALLOWED_PROJECTS or user["projects"] & ALLOWED_PROJECTS)),
         "portal_headers": {"uuid": request.headers.get("X-Fabric-User-Uuid"),
@@ -180,7 +181,7 @@ def service_config():
         inputs = request.args.to_dict()
 
     # Who made this request: {"uuid": ..., "name": ..., "verified": True/False}.
-    # verified=True means the token check is on and FABRIC confirmed the user.
+    # verified=True means the token check is on and the user's FABRIC token was valid.
     # To keep your own records, use user["uuid"] as the key: it never changes,
     # while names can. For example, with SQLite:
     #

@@ -133,12 +133,12 @@ Author required. Five steps (`register_service.html`, `canvas.js`):
    - One service per project (`ONE_SERVICE_PER_PROJECT`; services that already share a project keep it). Registering, projects that already have a service are listed in a second group, *Already has a service: update it*; choosing one replaces the form with a link to that service's edit page (`showUpdateInstead`; `USED_PROJECTS` from `_used_projects`: title, name, and `mine`, whether this user can update it). Editing, they are greyed out.
    - The database enforces the rule: table `service_project_claims` has at most one row per service (its key) and per project (unique). Of two registrations at the same moment the second is refused (409). A project change updates the service's row in place. The table is filled in at startup from existing services (the oldest holds a shared project), and a deleted service frees its project.
    - An author who owns no service project (admins too) gets no form: only a *Request a service project* button (help desk request type 135, `SERVICE_PROJECT_REQUEST_URL`), with the user's FABRIC UUID shown to copy into its *Project Lead UUID* question (`_copy.html`), and *Refresh my projects* (`/auth/fabric/start`, which reads their projects again).
-2. **Where does it run?** On FABRIC nodes over FABnet, or at a public address.
+2. **Service details.** Service name (`services.title`, up to 80 characters); the address of its page (`services.name`: lowercase letters, numbers and hyphens, filled in from the name, checked for availability while typing with `GET /api/service_name_available`, fixed after registration); description (one line, up to 600 characters, shown on the card); an optional **About this service** text (`services.details`, plain text up to 4000 characters, shown on the service's page); icon color; and whether people who cannot use the service may email its owner.
+3. **Where does it run?** On FABRIC nodes over FABnet, or at a public address.
    - FABnet: the nodes (name, FABnetv6 or FABNetv4 address, port; at most 10). A note explains that browsers cannot reach FABnet, so users call the service from its page here.
    - Public: the address users open (HTTPS). The portal links to it and never calls it.
    - **Does it authenticate users with their FABRIC token?** Asked of every service and saved as `services.fabric_auth`. *Yes*: nothing to add. *No, not yet*: the owner gets the code to add, in step 5 and again on the success page: on FABnet the generated Flask app, which has the check; for a public service the token check on its own (`generate_auth_snippet`). The reviewer sees the answer. Changing a reviewed *Yes* to *No* sends the service for review again; *No* to *Yes* does not.
    - Where it runs sets `hosting` and `auth_mode` (`_input_mode`): public → `link` (an address, nothing else); FABnet → `fabric_token` (nodes and the form).
-3. **Service details.** Service name (`services.title`, up to 80 characters); the address of its page (`services.name`: lowercase letters, numbers and hyphens, filled in from the name, checked for availability while typing with `GET /api/service_name_available`, fixed after registration); description (one line, up to 600 characters, shown on the card); an optional **About this service** text (`services.details`, plain text up to 4000 characters, shown on the service's page); icon color; and whether people who cannot use the service may email its owner.
 4. **What users fill in** (FABnet only). The one form on the service's page: title, endpoint (defaults to `/api/service_config`, the generated app's path; an existing API's own path can be entered), GET or POST, instructions, the fields users fill in and the results shown to them (§7).
 5. **The code to add** (only when the service does not check tokens yet). A live preview with a Copy button: *Your Flask app* on FABnet, *The FABRIC token check to add* for a public service (where it is step 4).
 
@@ -369,10 +369,10 @@ No type is chosen: `services.hosting` and `services.auth_mode` follow from where
 |---|---|---|
 | Portal checks project membership | yes | yes (to show the link) |
 | Reached by | the gateway, over FABnet | the user, directly; the portal never calls it |
-| Service checks | the user's FABRIC service token (`Authorization: Bearer`) with FABRIC UIS + allowed projects | the user's FABRIC token or FABRIC sign-in |
+| Service checks | the user's FABRIC service token (`Authorization: Bearer`): signature (Credential Manager's public keys), expiry, scope `service`, allowed project of type `service` | the user's FABRIC token or FABRIC sign-in |
 | Service receives | `Authorization`, `X-Fabric-User-*` | not proxied |
 | `fabric_auth` yes | the owner's own API; no generated app | nothing to install |
-| `fabric_auth` no | the generated Flask app (`CHECK_FABRIC_TOKEN`, on) | the generated token check (`fabric_user_for`) |
+| `fabric_auth` no | the generated Flask app (`CHECK_FABRIC_TOKEN`, on) | the generated token check (`check_fabric_token`) |
 | Health check | `GET /health` on each node, through the gateway | — |
 | Registration needs | service project, name, nodes, the form | service project, name, HTTPS address |
 | Security review | yes, before it is listed | yes |
@@ -442,10 +442,9 @@ up to 200 characters; instructions up to 2000; at most 30 fields and 30 results.
 ### 7.3 Reference example
 
 `service_node/example_app.py` serves `/api/service_config` for GET (inputs as
-query parameters) or POST (JSON body) and returns JSON. It refuses tokens that
-aren't `service` scope, validates the `Authorization: Bearer` token with FABRIC
-UIS (`FABRIC_UIS_URL`), requires one of `ALLOWED_PROJECTS`, caches results for
-5 minutes, and reads the caller from the validated token.
+query parameters) or POST (JSON body) and returns JSON. It checks the
+`Authorization: Bearer` token itself (§8: signature, expiry, scope `service`,
+one of `ALLOWED_PROJECTS`) and reads the caller from the checked token.
 
 ### 7.4 Live Preview
 
@@ -459,12 +458,13 @@ The registration form includes a live Flask code preview that updates automatica
 tailored to the widget config:
 
 - Four marked parts: setup (keep), `GET /health` returning `{"status": "ok"}` without a token (keep), the FABRIC token check (optional), and the endpoints (fill in, marked `>>> FILL IN <<<`).
-- `require_auth`: with `CHECK_FABRIC_TOKEN = True` (default) it refuses non-service tokens, validates the token with UIS, and
-  requires one of the service's allowed projects (filled in as `ALLOWED_PROJECTS`); with `False` it lets requests through.
+- `require_auth`: with `CHECK_FABRIC_TOKEN = True` (default) it calls `check_fabric_token`; with `False` it lets requests through.
+- `check_fabric_token(authorization)` checks a token on the node, without sending it anywhere. `fabric_user` verifies its RS256 signature with the Credential Manager's public keys (`FABRIC_CREDMGR_URL/credmgr/certs`, fetched with PyJWT's `PyJWKClient` and read again every hour, so a withdrawn key stops being accepted) and its expiry; then the `scope` claim must be `service`, and the `projects` claim must name one of the service's allowed projects (filled in as `ALLOWED_PROJECTS`) as a project of type `service`. It returns the user (`uuid`, `name` from the claims), or the status and message to refuse with: 401 for a missing, invalid, expired or non-service token, 403 for a user outside the project, 503 when the keys cannot be fetched.
+- Why not ask FABRIC about each token, as the portal does at login? The node needs one answer, "is this a valid service token for my project", and the token carries it. Checking locally needs no call per request and verifies the signature on the node. The price: a token says what was true when it was issued, so a user removed from the project, or a revoked token, is accepted until the token expires. The portal keeps asking the user service, because it needs every project of a user, and whether they own it, as it is now.
 - `/health` can't be used as a widget endpoint (registration refuses it).
 - A `caller()` helper (verified user with the check on; the portal's `X-Fabric-User-*` headers, marked `verified: false`, with it off); one route per widget with the configured method (`@app.route('/api/service_config', methods=['GET'])`); each input field read from `request.args` (GET) or the JSON body (POST); the configured output fields returned as `"TODO"` placeholders, or `{"status": "ok", "caller": ...}` if none; `app.run(host='::', port=<first node's port>)`.
 - Field names are read from the request under the name the author gave and stored in a safe variable: a name that is a Python keyword, or one the app uses itself, gets a suffix (`class` → `class_value`). Names and keys are written as string literals, and labels are stripped of characters that could end a comment or docstring, so the file compiles whatever was typed.
-- `generate_auth_snippet(allowed_projects)` gives the token check on its own, for a public service that does not check tokens yet: the same `token_scope` and `fabric_user` functions as the app (one shared text, `_TOKEN_CHECK`), a framework-free `fabric_user_for(authorization)` that returns the user or the status and message to refuse with, and a Flask example in a comment.
+- `generate_auth_snippet(allowed_projects)` gives the token check on its own, for a public service that does not check tokens yet: the same `fabric_user` and `check_fabric_token` functions as the app (one shared text, `_TOKEN_CHECK`), and a Flask example in a comment.
 - A FABnet service whose owner says it checks tokens itself gets no template; nor does a public service that does.
 
 `tests/test_end_to_end.py` runs the example and generated apps behind the
@@ -564,7 +564,7 @@ connection end to end. See `SETUP.md` for full instructions.
 ### Service Node Requirements
 
 Service authors need the following on their slice nodes:
-- Python 3.9+ with Flask and requests (`pip install flask requests`)
+- Python 3.9+ with Flask and PyJWT (`pip install flask "pyjwt[crypto]"`), and outbound HTTPS to the Credential Manager for its public keys
 - Any system tools their service invokes
 - A FABnetv6 or FABNetv4 interface, with the Flask app's port (typically 8080) open on it
 - Flask app binds to `::` (IPv6 and IPv4) and answers plain HTTP, so the gateway can reach it
@@ -573,7 +573,7 @@ Service authors need the following on their slice nodes:
 
 ## 12. Security Considerations
 
-- **Token validation** — every pasted token, and every FABRIC login cookie, is checked with FABRIC UIS on login; the portal holds no signing secret. Only `service` tokens are accepted or passed on. The only stored tokens are in `user_tokens` and `service_tokens` (see below).
+- **Token validation** — in the portal, every pasted token, and every FABRIC login cookie, is checked with FABRIC UIS on login; the portal holds no signing secret. On a node, the generated app checks each token's signature with the Credential Manager's public keys (§8). Only `service` tokens are accepted or passed on. The only stored tokens are in `user_tokens` and `service_tokens` (see below).
 - **Login cookie** — the FABRIC login cookie is sent only to FABRIC UIS and the Credential Manager, never to the gateway or a node. A token the Credential Manager issues is passed on only if it belongs to the session's user and has scope `service`.
 - **Gateway isolation** — the gateway accepts calls only from the portal's IP with the shared secret, and forwards only to FABnetv6 and FABNetv4 addresses (`GATEWAY_ALLOWED_TARGETS`). It holds no user data.
 - **No header leakage** — browser cookies and headers are never forwarded to service nodes; they receive only the user's service token and identity.

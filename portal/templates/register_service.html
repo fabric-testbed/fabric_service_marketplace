@@ -36,10 +36,62 @@
 
         <div id="new-service-steps">
 
-        <!-- Step 2: where the service runs. There are no service types: the fields
+        <!-- Step 2: what people see: its name and descriptions -->
+        <div class="card mb-3" id="details-section">
+            <div class="card-header"><strong>2. Service details</strong></div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="svc-title">Service Name</label>
+                        <input type="text" id="svc-title" class="form-control" maxlength="80"
+                               placeholder="e.g. FABRIC LLM Service">
+                        <label class="form-label mt-2 small text-muted" for="svc-name">Address of its page</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text">/available_services/</span>
+                            <input type="text" id="svc-name" class="form-control" maxlength="50"
+                                   placeholder="fabric-llm-service">
+                            </div>
+                        <div class="form-text">Filled in from the name. Lowercase letters, numbers and
+                            hyphens; it cannot be changed later. <span id="svc-name-status"></span></div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="svc-desc">Description</label>
+                        <input type="text" id="svc-desc" class="form-control" maxlength="600"
+                               placeholder="Brief description of your service">
+                        <div class="form-text">One line, shown on the service's card.</div>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="svc-details">About this service <span class="text-muted small">(optional)</span></label>
+                        <textarea id="svc-details" class="form-control" rows="4" maxlength="4000"
+                                  placeholder="What the service does, how to use it, limits, who to contact"></textarea>
+                        <div class="form-text">Shown on the service's page, as plain text with your line breaks.</div>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="svc-color">Icon Color</label>
+                        <input type="color" id="svc-color" class="form-control form-control-color"
+                               value="#3B82F6">
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="svc-allow-email">
+                            <label class="form-check-label" for="svc-allow-email">
+                                Let people who cannot use this service yet email me to ask for access
+                            </label>
+                            <div class="form-text mt-0">Adds an "Email the service owner" button to the service's
+                                Request access box, for logged-in users. It opens their own mail program with
+                                your FABRIC email address filled in, so they will see
+                                that address. Without it they can still ask to join the project, or ask on the
+                                FABRIC forum.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Step 3: where the service runs. There are no service types: the fields
              below follow from the answers. -->
         <div class="card mb-3">
-            <div class="card-header"><strong>2. Where does it run?</strong></div>
+            <div class="card-header"><strong>3. Where does it run?</strong></div>
             <div class="card-body">
                 <div class="form-check mb-2">
                     <input class="form-check-input" type="radio" name="hosting" id="hosting-fabnet" value="fabnet" checked>
@@ -101,58 +153,6 @@
                         </label>
                     </div>
                 </fieldset>
-            </div>
-        </div>
-
-        <!-- Service Details -->
-        <div class="card mb-3" id="details-section">
-            <div class="card-header"><strong>3. Service details</strong></div>
-            <div class="card-body">
-                <div class="row g-3">
-                    <div class="col-md-6">
-                        <label class="form-label" for="svc-title">Service Name</label>
-                        <input type="text" id="svc-title" class="form-control" maxlength="80"
-                               placeholder="e.g. FABRIC LLM Service">
-                        <label class="form-label mt-2 small text-muted" for="svc-name">Address of its page</label>
-                        <div class="input-group input-group-sm">
-                            <span class="input-group-text">/available_services/</span>
-                            <input type="text" id="svc-name" class="form-control" maxlength="50"
-                                   placeholder="fabric-llm-service">
-                            </div>
-                        <div class="form-text">Filled in from the name. Lowercase letters, numbers and
-                            hyphens; it cannot be changed later. <span id="svc-name-status"></span></div>
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label" for="svc-desc">Description</label>
-                        <input type="text" id="svc-desc" class="form-control" maxlength="600"
-                               placeholder="Brief description of your service">
-                        <div class="form-text">One line, shown on the service's card.</div>
-                    </div>
-                    <div class="col-12">
-                        <label class="form-label" for="svc-details">About this service <span class="text-muted small">(optional)</span></label>
-                        <textarea id="svc-details" class="form-control" rows="4" maxlength="4000"
-                                  placeholder="What the service does, how to use it, limits, who to contact"></textarea>
-                        <div class="form-text">Shown on the service's page, as plain text with your line breaks.</div>
-                    </div>
-                    <div class="col-md-2">
-                        <label class="form-label" for="svc-color">Icon Color</label>
-                        <input type="color" id="svc-color" class="form-control form-control-color"
-                               value="#3B82F6">
-                    </div>
-                    <div class="col-12">
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" id="svc-allow-email">
-                            <label class="form-check-label" for="svc-allow-email">
-                                Let people who cannot use this service yet email me to ask for access
-                            </label>
-                            <div class="form-text mt-0">Adds an "Email the service owner" button to the service's
-                                Request access box, for logged-in users. It opens their own mail program with
-                                your FABRIC email address filled in, so they will see
-                                that address. Without it they can still ask to join the project, or ask on the
-                                FABRIC forum.</div>
-                        </div>
-                    </div>
-                </div>
             </div>
         </div>
 
