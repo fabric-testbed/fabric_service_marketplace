@@ -4,7 +4,9 @@
      a navy top bar (#1B3A5C) with the light FABRIC logo and white links
      a grey page (#F5F7FA) with flat white panels: 1px borders, square corners,
        no shadows
-     small Inter text, navy headings, uppercase panel headers
+     Inter text, navy headings, uppercase panel headers. The text is one step
+       larger than the portal's (14px, not 13px), and nothing is under 11px:
+       this site is mostly forms and their explanations
      tinted status pills in place of solid badges
      a one-line footer
      a light, a dark and a system theme, switched with the button in the top bar
@@ -37,6 +39,10 @@
     --fp-border: #E2E6EA;
     --fp-border-soft: #F0F2F5;
     --fp-border-strong: #D5DCE4;
+    /* The outline of a field, checkbox or radio button: 3:1 against the panel, so an
+       empty one can be seen. Placeholder text: 4.5:1, it carries the examples */
+    --fp-field-border: #808B99;
+    --fp-placeholder: #6B7480;
     --fp-status-success-fg: #1E7A45;
     --fp-status-success-bg: #E7F4EC;
     --fp-status-info-fg: #155C8A;
@@ -77,6 +83,8 @@
     --fp-border: #2A3746;
     --fp-border-soft: #222E3B;
     --fp-border-strong: #36475A;
+    --fp-field-border: #70829A;
+    --fp-placeholder: #8A97A6;
     --fp-status-success-fg: #6CD39A;
     --fp-status-success-bg: #133022;
     --fp-status-info-fg: #7CC4EE;
@@ -100,7 +108,7 @@
 :root,
 [data-bs-theme=light],
 [data-bs-theme=dark] {
-    --bs-body-font-size: 13px;
+    --bs-body-font-size: 14px;
     --bs-body-font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --bs-body-color: var(--fp-ink-body);
     --bs-body-bg: var(--fp-page-bg);
@@ -135,7 +143,7 @@
 }
 
 html {
-    font-size: 14px;   /* Bootstrap's rem sizes (buttons, fields) follow; body text is 13px */
+    font-size: 15px;   /* Bootstrap's rem sizes (buttons, fields) follow; body text is 14px */
     height: 100%;
 }
 /* The shell, as the FABRIC portal's: the top bar, then the rail beside the page,
@@ -144,6 +152,7 @@ body {
     display: flex;
     flex-direction: column;
     height: 100vh;
+    height: 100dvh;   /* the part of a phone's screen that is not under its browser's bars */
     overflow: hidden;
     background-color: var(--fp-page-bg);
     color: var(--fp-ink-body);
@@ -174,7 +183,7 @@ body {
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
-    width: 74px;
+    width: 82px;
     overflow-y: auto;
     background: var(--fp-surface);
     border-right: 1px solid var(--fp-border);
@@ -187,9 +196,9 @@ body {
     padding: 11px 2px;
     border-left: 3px solid transparent;
     color: var(--fp-muted);
-    font-size: 9.5px;
+    font-size: 11px;
     font-weight: 500;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.02em;
     line-height: 1.3;
     text-align: center;
     text-transform: uppercase;
@@ -234,7 +243,7 @@ body {
     color: var(--fp-sky);
     border: 1px solid rgba(91, 196, 229, 0.45);
     padding: 1px 6px;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -248,7 +257,7 @@ body {
 }
 .fabric-navbar .nav-link {
     color: #fff;
-    font-size: 12px;
+    font-size: 13px;
     padding: 6px 8px;
     white-space: nowrap;
 }
@@ -284,8 +293,8 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
-    height: 30px;
+    width: 34px;
+    height: 34px;
     padding: 0;
     background: none;
     border: none;
@@ -358,11 +367,11 @@ body {
 }
 .topbar-panel-username {
     font-weight: 600;
-    font-size: 12px;
+    font-size: 13px;
     color: var(--fp-ink);
 }
 .topbar-panel-email {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--fp-muted);
 }
 .topbar-panel .dropdown-header {
@@ -379,7 +388,7 @@ body {
 .topbar-panel .topbar-panel-danger,
 .topbar-panel .topbar-panel-danger:hover,
 .topbar-panel .topbar-panel-danger:focus {
-    color: var(--fp-red);
+    color: var(--fp-status-error-fg);   /* the portal's red is too light for text */
     font-weight: 500;
 }
 
@@ -406,7 +415,7 @@ body {
         gap: 0;
     }
     .fabric-navbar .nav-link {
-        font-size: 13px;
+        font-size: 14px;
         padding: 10px 18px;
     }
     .fabric-navbar .nav-link.active {
@@ -426,7 +435,7 @@ body {
         width: 100%;
         height: auto;
         padding: 10px 18px;
-        font-size: 13px;
+        font-size: 14px;
     }
     .topbar-theme-toggle:hover {
         background: rgba(255, 255, 255, 0.06);
@@ -454,14 +463,14 @@ body {
     --bs-dropdown-header-color: var(--fp-muted);
     --bs-dropdown-divider-bg: var(--fp-border-soft);
     --bs-dropdown-border-color: var(--fp-border-strong);
-    --bs-dropdown-font-size: 12px;
+    --bs-dropdown-font-size: 13px;
     --bs-dropdown-min-width: 16rem;
     box-shadow: 0 8px 26px var(--fp-shadow-color);
 }
 .dropdown-header {
     text-transform: uppercase;
     letter-spacing: 0.07em;
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 600;
 }
 /* The user menu in the top bar */
@@ -480,7 +489,7 @@ body {
     gap: 8px 14px;
     min-height: 34px;
     padding: 8px 18px;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--fp-muted);
     background: var(--fp-surface);
     border-top: 1px solid var(--fp-border);
@@ -522,11 +531,11 @@ h1, h2, h3, h4, h5, h6 {
     color: var(--fp-ink);
     line-height: 1.2;
 }
-/* A page's title (h1, or h2 on these pages) is 19px as on the portal; a section's 15px */
-h1, h2 { font-size: 19px; font-weight: 600; }
-h3 { font-size: 15px; font-weight: 600; }
-h4, h5 { font-size: 14px; font-weight: 600; }
-h6 { font-size: 13px; font-weight: 600; }
+/* A page's title (h1, or h2 on these pages), then a section's */
+h1, h2 { font-size: 21px; font-weight: 600; }
+h3 { font-size: 17px; font-weight: 600; }
+h4, h5 { font-size: 15px; font-weight: 600; }
+h6 { font-size: 14px; font-weight: 600; }
 p { line-height: 1.6; }
 ::selection {
     background: rgba(33, 150, 201, 0.22);
@@ -544,6 +553,12 @@ a:hover {
 }
 .btn:hover, .nav-link:hover, .dropdown-item:hover, .navbar-brand:hover {
     text-decoration: none;
+}
+/* A link inside a sentence is underlined: colour alone is easy to miss */
+p a:not(.btn), .form-text a, .alert a:not(.btn), li a:not(.btn):not(.dropdown-item):not(.nav-link),
+.service-details a, small a:not(.btn), .small a:not(.btn) {
+    text-decoration: underline;
+    text-underline-offset: 2px;
 }
 .btn:focus-visible, a:focus-visible, input:focus-visible,
 select:focus-visible, textarea:focus-visible {
@@ -661,16 +676,28 @@ select:focus-visible, textarea:focus-visible {
     --bs-btn-hover-bg: #142C46;
     --bs-btn-hover-border-color: #142C46;
 }
-/* Admin tables */
+/* Admin tables: small, but still easy to hit */
 .btn-xs {
-    padding: 0.15rem 0.4rem;
-    font-size: 0.75rem;
+    min-height: 28px;
+    padding: 0.25rem 0.55rem;
+    font-size: 12px;
+}
+/* The "x" that removes a row of the registration form */
+.remove-node-btn, .remove-field-btn, .remove-ofield-btn {
+    flex-shrink: 0;
+    min-width: 32px;
+    min-height: 32px;
 }
 
 /* ── Status pills: a tinted fill and a matching label, in both themes ── */
 .badge {
+    font-size: 11.5px;
     font-weight: 600;
     letter-spacing: 0.01em;
+}
+/* Notes and help texts: smaller than the text they explain, but not small */
+small, .small, .form-text {
+    font-size: 0.9em;
 }
 .badge.bg-success {
     background-color: var(--fp-status-success-bg) !important;
@@ -708,16 +735,22 @@ pre.bg-light {
 code, pre {
     font-family: "JetBrains Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
+/* Code is read line by line (the generated app, the review text): 12.5px at least */
+pre, pre code, pre code.small, pre.small {
+    font-size: 12.5px;
+    line-height: 1.55;
+}
 .border-warning { border-color: var(--fp-gold-tint-border) !important; }
 
 /* ── Forms ── */
 .form-control, .form-select {
     background-color: var(--fp-surface);
-    border-color: var(--fp-border-strong);
+    border-color: var(--fp-field-border);
     color: var(--fp-ink-body);
 }
 .form-control::placeholder {
-    color: var(--fp-faint);
+    color: var(--fp-placeholder);
+    opacity: 1;
 }
 .form-control:focus, .form-select:focus {
     background-color: var(--fp-surface);
@@ -730,7 +763,7 @@ code, pre {
 }
 .form-check-input {
     background-color: var(--fp-surface);
-    border-color: var(--fp-border-strong);
+    border-color: var(--fp-field-border);
 }
 .form-check-input:checked {
     background-color: var(--fp-fill-primary);
@@ -741,7 +774,7 @@ code, pre {
 }
 .input-group-text {
     background-color: var(--fp-surface-alt);
-    border-color: var(--fp-border-strong);
+    border-color: var(--fp-field-border);
     color: var(--fp-muted);
 }
 
@@ -760,7 +793,7 @@ code, pre {
     border-bottom: 1px solid var(--fp-border);
     color: var(--fp-ink);
     padding: 9px 14px;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.07em;
@@ -806,7 +839,7 @@ code, pre {
 .table > thead > tr > th {
     background-color: var(--fp-border-soft);
     color: var(--fp-ink);
-    font-size: 0.82rem;
+    font-size: 12.5px;
     font-weight: 600;
     letter-spacing: 0.04em;
     white-space: nowrap;
@@ -874,7 +907,7 @@ code, pre {
 
 /* ── Landing page ── */
 .landing-title {
-    font-size: 22px;
+    font-size: 24px;
     font-weight: 600;
 }
 .landing-icon {
@@ -954,3 +987,81 @@ code, pre {
 /* In a panel the first and last columns line up with the panel's header */
 .card .table > :not(caption) > * > :first-child { padding-left: 14px; }
 .card .table > :not(caption) > * > :last-child { padding-right: 14px; }
+
+/* ── Pages that are a form: not wider than is comfortable to read ── */
+.page-form {
+    max-width: 980px;
+}
+
+/* ── Phones ── */
+@media (max-width: 767.98px) {
+    /* The rail lies under the top bar, as a row, and leaves the page its full width */
+    .app-shell-body {
+        flex-direction: column;
+    }
+    .icon-rail {
+        flex-direction: row;
+        width: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        border-right: none;
+        border-bottom: 1px solid var(--fp-border);
+    }
+    .icon-rail-item {
+        flex: 1 0 auto;
+        min-width: 68px;
+        padding: 7px 8px 5px;
+        gap: 3px;
+        border-left: none;
+        border-bottom: 3px solid transparent;
+    }
+    .icon-rail-item--active,
+    .icon-rail-item--active:hover {
+        border-bottom-color: var(--fp-blue);
+    }
+    .app-shell-content {
+        padding: 12px 12px 22px;
+    }
+}
+@media (max-width: 575.98px) {
+    /* The site's name fits beside the logo and the menu button, on one line */
+    .fabric-subtitle {
+        font-size: 10px;
+        letter-spacing: 0.03em;
+        padding: 1px 4px;
+    }
+    .fabric-brand {
+        gap: 6px;
+        margin-right: 0;
+    }
+    /* A node, a field or a result of the registration form: its parts under each other
+       (their widths are set on the elements, for wide screens) */
+    .node-row, .input-field-row > .d-flex, .output-field-row > .d-flex {
+        flex-wrap: wrap;
+    }
+    .node-row .node-name, .node-row .node-ipv6,
+    .input-field-row .field-name, .input-field-row .field-label,
+    .output-field-row .ofield-key, .output-field-row .ofield-label {
+        flex: 1 1 100% !important;
+    }
+    .node-row .node-port {
+        flex: 1 1 auto;
+        max-width: none !important;
+    }
+}
+
+/* ── Printing: the whole page, not the part of it on the screen ── */
+@media print {
+    body {
+        display: block;
+        height: auto;
+        overflow: visible;
+    }
+    .app-shell-body, .app-shell-main {
+        display: block;
+        overflow: visible;
+    }
+    .fabric-navbar, .icon-rail, .fabric-footer {
+        display: none;
+    }
+}

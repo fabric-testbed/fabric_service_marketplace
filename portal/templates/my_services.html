@@ -59,6 +59,8 @@
                         <span class="badge bg-danger" title="An admin did not approve it. Edit it to ask again.">Rejected</span>
                     {% elif svc.status == 'retired' %}
                         <span class="badge bg-dark" title="An admin retired it: it is not listed and cannot be used. Ask an admin to restore it.">Retired</span>
+                    {% elif svc.status == 'active' and svc.hosting == 'public' %}
+                        <span class="badge bg-success" title="Approved and listed. The portal links to it; it does not check whether it is running">Listed</span>
                     {% elif active[svc.id] %}
                         <span class="badge bg-success">Active</span>
                     {% elif active[svc.id] is not none %}
