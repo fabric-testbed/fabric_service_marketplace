@@ -245,15 +245,21 @@ Lead Request) stays as it is for the main FABRIC portal.
 
 There are no service types. Step 2 of the form asks **where the service runs**
 (on FABRIC nodes over FABnet, or at a public IP/DNS address) and **whether it
-has its own web interface**:
+authenticates users with their FABRIC token**:
 
-| Answer | Fields | Users |
+| Where | Fields | Users |
 |---|---|---|
-| FABnet (with or without a web UI) | nodes (FABnet address, port; at most 10), the form users fill in, Flask app | call it from its page; the gateway relays to the nodes. A web UI on FABnet cannot be opened from browsers: put the Flask app in front of it |
-| Public, no web interface | HTTPS address of the Flask app, the form users fill in | call it from its page; the portal calls the address directly |
-| Public, own web interface | web address (HTTPS) | open the address; nothing to install |
+| FABnet | nodes (FABnet address, port; at most 10), the form users fill in | call it from its page; the gateway relays to the nodes. A web UI on FABnet cannot be opened from browsers |
+| Public address | its address (HTTPS) | open the address themselves; the portal lists the service and links members of its project to it, and never calls it |
 
-The web interface question is asked only for a public address.
+| Checks FABRIC tokens? | FABnet | Public |
+|---|---|---|
+| Yes, already | nothing to install: the owner gives the endpoint of their API | nothing to install |
+| Not yet | the generated Flask app, which has the check | the generated token check, to add to the service |
+
+The answer is saved with the service and shown to the reviewer. Changing a
+reviewed *Yes* to *No* sends the service for review again, like a change of
+where it runs; changing *No* to *Yes* does not.
 
 **Every service gets a security review.** Submitting saves it as *Waiting for
 security review* (not listed; only the owner and admins see its page) and:
@@ -279,10 +285,11 @@ security review* (not listed; only the owner and admins see its page) and:
 
 An admin approves (or rejects) it under **Services waiting for security
 review** on the Admin page, which shows where it runs and its endpoints. The
-owner can set up the Flask app while the review is under way; the portal
-shows Active / Inactive, and calls the app's `/health`, only once the service
-is approved. Afterwards: changing the nodes, ports, address, the answers in
-step 2, or the endpoint or method sends the service for review again. The
+owner can set up the Flask app or add the token check while the review is
+under way; the portal shows Active / Inactive, and calls a FABnet service's
+`/health`, only once the service is approved. Afterwards: changing where it
+runs, the nodes, ports or address, or the endpoint or method sends the service
+for review again. The
 portal asks before saving such a change, because the service is unlisted until
 it is approved. Other edits are saved at once. Editing a rejected service asks
 for review again. Services listed before reviews covered every service stay
@@ -313,9 +320,8 @@ python app.py         # the code shown after registering
   port (e.g. 8080) in the VM's firewall.
 - Register the node's **FABnetv6** address (`2602:fcfb:…`) or **FABNetv4**
   address (`10.128.…`) in the portal.
-- The gateway calls nodes with plain HTTP. An app that only answers HTTPS, or
-  that wants its own API key instead of a FABRIC token, cannot run on FABnet:
-  run it at a public address (below).
+- The gateway calls nodes with plain HTTP. An app that only answers HTTPS
+  cannot be called on FABnet: run it at a public address (below).
 
 The generated app (and the reference `service_node/example_app.py`) has four
 parts:
@@ -324,7 +330,7 @@ parts:
 |---|---|---|
 | 1. Setup | keep | Creates the Flask app |
 | 2. Health check, `GET /health` | keep | Returns `{"status": "ok"}` without a token, so anyone can check the app is running |
-| 3. FABRIC token check | **optional** | Checks each request's FABRIC service token with FABRIC and requires one of the allowed projects. Switch: `CHECK_FABRIC_TOKEN` |
+| 3. FABRIC token check | keep on | Checks each request's FABRIC service token with FABRIC and requires one of the allowed projects. Switch: `CHECK_FABRIC_TOKEN` |
 | 4. Your endpoints | **fill in** | One route per widget; fill in the lines marked `>>> FILL IN <<<` |
 
 **Should the token check stay on?** The portal already logs users in and checks
@@ -346,14 +352,14 @@ Reference app: `service_node/example_app.py`, run with
 `ALLOWED_PROJECTS=<uuid>,<uuid> python example_app.py`
 (add `CHECK_FABRIC_TOKEN=false` to turn the check off).
 
-**Already have a REST API on the node?** You don't need the generated app. On
-the registration form, change **Endpoint on your node** from
-`/api/service_config` to your API's path (e.g. `/v1/measure`) and pick GET or
-POST. The portal sends the form's inputs there (as query parameters for GET, a
+**Already have a REST API on the node that checks FABRIC tokens?** Answer
+*Yes: it already checks them* in step 2; you get no generated app. Change
+**Endpoint on your node** from `/api/service_config` to your API's path (e.g.
+`/v1/measure`) and pick GET or POST. The portal sends the form's inputs there (as query parameters for GET, a
 JSON body for POST) with `Authorization: Bearer <user's FABRIC service token>`
 and `X-Fabric-User-Uuid/Name`, and shows the JSON you return. Add a
-`GET /health` endpoint, and, if you want the token check, do what
-`require_auth` in the generated app does: refuse tokens whose `scope` isn't
+`GET /health` endpoint. The token check is what `require_auth` in the
+generated app does: refuse tokens whose `scope` isn't
 `service`, check the token with FABRIC (`https://uis.fabric-testbed.net`), and
 require one of your allowed projects. `/health` can't be used as a widget
 endpoint.
@@ -363,24 +369,34 @@ author's docs.
 
 ### Public service
 
-**No web interface (Public API).** Run the same Flask app (or your own API) on
-a machine with a public IP or DNS name, served over **HTTPS** (e.g. behind nginx
-with a Let's Encrypt certificate): the portal sends users' FABRIC tokens to it.
-Register its base address, e.g. `https://api.example.org:8443`; the widget's
-endpoint is added to it. The portal calls it directly, without the gateway,
-refuses redirects, and refuses any address that is not public: it resolves the
-name on every call, refuses FABnet and private addresses, and connects to the
-address it checked (the certificate is still checked against the name).
-`PORTAL_PUBLIC_SERVICE_ALLOW_PRIVATE=true` lifts this (and allows `http://`) for
-development and tests only.
+A service at a public IP or DNS name, served over **HTTPS**. Users reach it
+themselves; the portal lists it, links members of its service project to its
+address, and never calls it. Register the address, which must start with
+`https://`; a FABnet or private IP address is refused.
+(`PORTAL_PUBLIC_SERVICE_ALLOW_PRIVATE=true` lifts both checks, for development
+and tests only.)
 
-**Own web interface.** For a website that checks FABRIC sign-in itself (the
-user's FABRIC account or token). Nothing to install: register its web address,
-which must start with `https://`.
-Once approved the portal lists it and links members of the service project to
-it. An admin can also change the address of any public service (website or
-API) after a help desk review, with **Change web address** on the Admin page:
-the service keeps its status, so a listed one stays listed.
+Anyone on the internet can reach a public address, so the service itself must
+check who is calling:
+
+- **It already authenticates users with FABRIC** (their FABRIC service token,
+  or FABRIC sign-in): nothing to install.
+- **Not yet:** after submitting, the portal shows the **FABRIC token check**
+  with the service's project filled in. It is Python (`pip install requests`):
+  call `fabric_user_for(<the request's Authorization header>)` at the start of
+  every request and refuse the request when it says so. A Flask example is at
+  its end. It refuses tokens whose `scope` isn't `service`, checks the token
+  with FABRIC (`https://uis.fabric-testbed.net`) and requires the service's
+  project; the same two HTTPS calls can be made from any language. The
+  reviewer checks that it is in place before the service is listed.
+
+An admin can also change the address of a public service after a help desk
+review, with **Change web address** on the Admin page: the service keeps its
+status, so a listed one stays listed.
+
+A public API that the portal called directly (a form on its page), registered
+while that existed, becomes a link at the next start and waits for an admin's
+approval.
 
 Web service requests from before registration took the details (*Requested*)
 are still completed or rejected by an admin under **Web service requests**.

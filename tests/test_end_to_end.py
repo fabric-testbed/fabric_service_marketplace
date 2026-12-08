@@ -430,16 +430,6 @@ def _start_node_app(script, port, log_file=None, **extra_env):
     return proc
 
 
-def _start_public_node_app(port):
-    """Start the echo service on IPv4 for direct public-client tests."""
-    proc = subprocess.Popen(
-        [sys.executable, '-m', 'flask', '--app', os.path.join(ROOT, 'tests', 'fake_service_node.py'),
-         'run', '--host', '127.0.0.1', '--port', str(port)],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    _wait_for(f'http://127.0.0.1:{port}/health')
-    return proc
-
-
 def _register(portal, name, method, port, endpoint='/api/service_config'):
     """Register a one-widget service as the author. Returns the generated app."""
     client = portal.test_client()
@@ -709,7 +699,8 @@ def test_public_web_interface_is_registered_pending_then_approved(portal, servic
 
     page = owner.get('/register_service').get_data(as_text=True)
     assert '2. Where does it run?' in page and 'name="hosting"' in page
-    assert 'name="web-interface"' in page and 'Submit for review' in page
+    assert 'name="fabric-auth"' in page and 'name="web-interface"' not in page
+    assert 'Submit for review' in page
     resp = owner.post('/api/register_service', json={
         'service_name': 'direct-link', 'hosting': 'public', 'web_interface': True,
         'link_url': 'https://example.org/direct',
@@ -785,64 +776,126 @@ def test_every_registration_waits_for_approval_before_listing_or_use(portal, ser
     consumer.get('/available_services/pending-fabnet')
     assert consumer.get('/available_services/pending-fabnet/proxy/w1').status_code == 200
 
-    public_port = _free_port()
-    proc = _start_public_node_app(public_port)
-    try:
-        public = {
-            'service_name': 'pending-public-api', 'hosting': 'public', 'web_interface': False,
-            'link_url': f'http://127.0.0.1:{public_port}',
-            'access_project_ids': [CONSUMER_PROJECT],
-            'widgets': [{'id': 'w1', 'type': 'button', 'label': 'Echo',
-                         'endpoint': '/api/echo', 'method': 'GET'}],
-        }
-        with portal_config(portal, PUBLIC_SERVICE_ALLOW_PRIVATE=True):
-            resp = owner.post('/api/register_service', json=public)
-            assert resp.status_code == 201 and resp.json['status'] == 'pending'
-            assert b'pending-public-api' not in portal.test_client().get('/available_services').data
-            assert owner.get('/available_services/pending-public-api').status_code == 200
-            assert owner.get('/available_services/pending-public-api/proxy/w1').status_code == 403
-            approve(portal, 'pending-public-api')
-            consumer.get('/available_services/pending-public-api')
-            assert consumer.get('/available_services/pending-public-api/proxy/w1').status_code == 200
-    finally:
-        proc.terminate()
+    # A public service is only linked to: one sent with a form has none, and is never called
+    public = {
+        'service_name': 'pending-public', 'hosting': 'public',
+        'link_url': 'https://example.org/public', 'access_project_ids': [CONSUMER_PROJECT],
+        'widgets': [{'id': 'w1', 'type': 'button', 'label': 'Echo', 'endpoint': '/api/echo', 'method': 'GET'}],
+    }
+    resp = owner.post('/api/register_service', json=public)
+    assert resp.status_code == 201 and resp.json['status'] == 'pending'
+    assert b'pending-public' not in portal.test_client().get('/available_services').data
+    approve(portal, 'pending-public')
+    assert _saved_widgets(portal, 'pending-public') == []
+    consumer.get('/available_services/pending-public')
+    assert consumer.get('/available_services/pending-public/proxy/w1').status_code in (400, 401)
 
 
-def test_public_api_end_to_end_and_address_validation(portal, service):
-    import health
+def test_public_service_is_linked_and_given_the_token_check_if_it_has_none(portal, service):
+    """A public service is reached by its users directly: the portal links to it and
+    never calls it. Its owner says whether it checks FABRIC tokens itself; if not, they
+    get the token check to add, and the reviewer is told."""
+    from models import Service
     owner = portal.test_client()
     login(owner, 'TestAuthor')
-    widget = [{'id': 'w1', 'type': 'form', 'label': 'Echo', 'endpoint': '/api/echo',
-               'method': 'GET', 'input_fields': [{'name': 'hello', 'label': 'Hello'}]}]
-    base = {'hosting': 'public', 'web_interface': False,
-            'access_project_ids': [CONSUMER_PROJECT], 'widgets': widget}
+    base = {'hosting': 'public', 'access_project_ids': [CONSUMER_PROJECT]}
 
     for name, address in (('public-http-off', 'http://example.org'),
                           ('public-loopback-off', 'https://127.0.0.1:8443')):
         resp = owner.post('/api/register_service', json=dict(base, service_name=name, link_url=address))
-        assert resp.status_code == 400, (address, resp.json)
+        assert resp.status_code == 400 and resp.json['field'] == 'link_url', (address, resp.json)
+    resp = owner.post('/api/register_service', json=dict(
+        base, service_name='bad-answer', link_url='https://example.org', fabric_auth='yes'))
+    assert resp.status_code == 400 and resp.json['field'] == 'fabric_auth'
 
-    port = _free_port()
-    proc = _start_public_node_app(port)
-    try:
-        with portal_config(portal, PUBLIC_SERVICE_ALLOW_PRIVATE=True):
-            resp = owner.post('/api/register_service', json=dict(
-                base, service_name='public-api-e2e', link_url=f'http://127.0.0.1:{port}/'))
-            assert resp.status_code == 201, resp.json
-            approve(portal, 'public-api-e2e')
-            assert b'Public API' in owner.get('/my_services').data
-            consumer = portal.test_client()
-            login(consumer, 'TestConsumer')
-            consumer.get('/available_services/public-api-e2e')
-            echoed = consumer.get('/available_services/public-api-e2e/proxy/w1?hello=world')
-            assert echoed.status_code == 200 and echoed.json['args'] == {'hello': 'world'}
-            assert echoed.json['user_name'] == 'TestConsumer'
-            health.forget()
-            page = consumer.get('/available_services/public-api-e2e').data
-            assert ACTIVE in page and b'>Active</span>' in page
-    finally:
-        proc.terminate()
-        health.forget()
+    # Not checking tokens yet: the token check to add, filled in with the project
+    resp = owner.post('/api/register_service', json=dict(
+        base, service_name='public-no-check', link_url='https://example.org/api', fabric_auth=False))
+    assert resp.status_code == 201, resp.json
+    code = resp.json['flask_template']
+    compile(code, 'fabric_auth.py', 'exec')
+    assert 'def fabric_user_for(' in code and CONSUMER_PROJECT in code and '@app.route' not in code.split('# ── Example')[0]
+    page = owner.get('/register_service/success/public-no-check').get_data(as_text=True)
+    assert 'add the FABRIC token check' in page and 'fabric_user_for' in page
+    assert 'No (its owner was given the code to add' in page   # in the review text
+    with portal.app_context():
+        saved = Service.query.filter_by(name='public-no-check').one()
+        assert (saved.auth_mode, saved.fabric_auth, saved.canvas_json) == ('link', False, '[]')
+    approve(portal, 'public-no-check')
+    assert b'>Public</span>' in owner.get('/my_services').data
+    consumer = portal.test_client()
+    login(consumer, 'TestConsumer')
+    page = consumer.get('/available_services/public-no-check').get_data(as_text=True)
+    assert 'href="https://example.org/api"' in page and 'Inactive' not in page   # linked, not health-checked
+    assert consumer.get('/available_services/public-no-check/proxy/w1').status_code in (400, 401)
+
+    # It checks them now: nothing to add, and no new review (it was not approved without the check)
+    resp = owner.post('/api/update_service', json=dict(
+        base, service_name='public-no-check', link_url='https://example.org/api', fabric_auth=True))
+    assert resp.status_code == 200 and resp.json['review_needed'] is False, resp.json
+    page = owner.get('/register_service/success/public-no-check').get_data(as_text=True)
+    assert 'Nothing to install' in page and 'fabric_user_for' not in page
+    # The live preview gives the same code before anything is saved
+    preview = owner.post('/api/preview_template', json=dict(base, fabric_auth=False))
+    assert preview.status_code == 200 and 'def fabric_user_for(' in preview.json['template']
+
+
+def test_fabnet_service_that_checks_tokens_itself_gets_no_app(portal, service, node):
+    """On FABnet users always call the service from its page. An owner whose API already
+    checks FABRIC tokens gives its endpoint and gets no generated app."""
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    body = {'service_name': 'own-api', 'hosting': 'fabnet', 'access_project_ids': [CONSUMER_PROJECT],
+            'nodes': [{'name': 'n', 'ipv6': '::1', 'port': node['port']}],
+            'widgets': [{'id': 'w1', 'type': 'form', 'label': 'Echo', 'endpoint': '/api/echo', 'method': 'GET'}]}
+    resp = owner.post('/api/register_service', json=dict(body, fabric_auth=True))
+    assert resp.status_code == 201 and resp.json['flask_template'] is None
+    page = owner.get('/register_service/success/own-api').get_data(as_text=True)
+    assert 'Nothing to install' in page and 'GET /health' in page and 'id="flask-template"' not in page
+    assert "Checks its users&#39; FABRIC tokens itself: Yes" in page
+    approve(portal, 'own-api')
+    consumer = portal.test_client()
+    login(consumer, 'TestConsumer')
+    consumer.get('/available_services/own-api')
+    assert consumer.get('/available_services/own-api/proxy/w1').status_code == 200
+    # Saying it no longer checks them changes what was reviewed: the owner is asked,
+    # and the service goes back to review, now with the generated app
+    resp = owner.post('/api/update_service', json=dict(body, fabric_auth=False))
+    assert resp.status_code == 409 and resp.json['confirm_review'] is True
+    resp = owner.post('/api/update_service', json=dict(body, fabric_auth=False, confirm_review=True))
+    assert resp.status_code == 200 and resp.json['review_needed'] is True and resp.json['status'] == 'pending'
+    page = owner.get('/register_service/success/own-api').get_data(as_text=True)
+    assert 'id="flask-template"' in page and 'set up the Flask app' in page
+    assert 'No (its owner was given the code to add' in page
+    # "It checks them now" needs no new review, and an edit that leaves the question out keeps the answer
+    approve(portal, 'own-api')
+    resp = owner.post('/api/update_service', json=dict(body, fabric_auth=True))
+    assert resp.status_code == 200 and resp.json['review_needed'] is False
+    assert owner.post('/api/update_service', json=body).json['review_needed'] is False
+    with portal.app_context():
+        from models import Service
+        assert Service.query.filter_by(name='own-api').one().fabric_auth is True
+
+
+def test_public_api_from_before_becomes_a_link_waiting_for_review(portal):
+    """The portal no longer calls public APIs: one registered as such is turned into a
+    link at startup, and an admin looks at it before it is listed again."""
+    from app import _upgrade_database
+    from models import Service, User, db
+    with portal.app_context():
+        owner = User.query.filter_by(fabric_uuid=USER_IDS['TestAuthor']).one()
+        db.session.add(Service(name='old-public-api', owner_id=owner.id, hosting='public',
+                               auth_mode='fabric_token', status='active', link_url='https://api.example.org',
+                               access_project_id=CONSUMER_PROJECT,
+                               access_project_ids_json=json.dumps([CONSUMER_PROJECT]),
+                               canvas_json=json.dumps([{'id': 'w1', 'endpoint': '/x', 'method': 'GET'}])))
+        db.session.commit()
+        _upgrade_database()
+        db.session.expire_all()
+        svc = Service.query.filter_by(name='old-public-api').one()
+        assert (svc.auth_mode, svc.status, svc.canvas_json, svc.fabric_auth) == ('link', 'pending', '[]', None)
+        db.session.delete(svc)
+        db.session.commit()
 
 
 def test_fabnet_address_cannot_be_a_public_link(portal):
@@ -932,14 +985,14 @@ def _check_link_service(portal):
     page = anonymous.get('/available_services/link-svc')
     assert page.status_code == 200
     assert b'href="https://example.org/my-service"' not in page.data
-    assert b'Website' in anonymous.get('/available_services').data
+    assert b'>Public</span>' in anonymous.get('/available_services').data
 
     # Never proxied, even for a logged-in project member
     login(anonymous, 'TestConsumer')
     assert b'href="https://example.org/my-service"' in anonymous.get('/available_services/link-svc').data
     assert anonymous.get('/available_services/link-svc/proxy/w1').status_code in (400, 401)
     login(client, 'TestAuthor')
-    assert b'Public web interface' in client.get('/my_services').data
+    assert b'>Public</span>' in client.get('/my_services').data
     assert b'Nothing to install' in client.get('/register_service/success/link-svc').data
 
 
@@ -1768,7 +1821,7 @@ def test_registration_steps_and_review_ticket(portal):
     page = owner.get('/register_service').get_data(as_text=True)
     assert 'Register a FABRIC Service' in page
     assert '2. Where does it run?' in page
-    assert 'name="hosting"' in page and 'name="web-interface"' in page
+    assert 'name="hosting"' in page and 'name="fabric-auth"' in page
     assert 'id="review-note"' in page and 'Submit for review' in page
     assert 'id="svc-review-ticket"' not in page
     assert 'Need another one?' in page
@@ -2603,47 +2656,23 @@ def test_page_address_availability(portal, service):
         assert owner.get('/api/service_name_available', query_string={'name': name}).json == {'available': free}
 
 
-def test_generated_app_for_a_public_service_and_odd_labels(portal):
-    """The generated app says where it runs, and text the owner typed cannot end its
-    docstring or comment: the file always compiles."""
-    from template_generator import generate_flask_template
+def test_generated_code_compiles_with_odd_labels(portal):
+    """Text the owner typed cannot end a docstring or comment of the generated app, and
+    the token check on its own shares the app's token functions."""
+    from template_generator import generate_flask_template, generate_auth_snippet
     widgets = [{'id': 'w1', 'label': 'Say """hi""" \\', 'endpoint': '/api/x', 'method': 'POST',
                 'input_fields': [{'name': 'start_time'}],
                 'output_fields': [{'key': 'latency_ms', 'label': 'a\nb = 1'}]}]
-    public = generate_flask_template(widgets, 8080, allowed_projects=[CONSUMER_PROJECT], public=True)
-    fabnet = generate_flask_template(widgets, 8080, allowed_projects=[CONSUMER_PROJECT])
-    compile(public, 'app.py', 'exec')
-    compile(fabnet, 'app.py', 'exec')
-    assert 'public address' in public and 'anyone on the internet' in public and 'slice VM' not in public
-    assert 'slice VM' in fabnet and 'anyone on FABnet' in fabnet
-    assert 'b = 1' not in [line.strip() for line in public.splitlines()]
-
-
-def test_public_call_connects_to_the_address_it_checked(portal, monkeypatch):
-    """A name is resolved once per call: the address that passed the check is the one
-    called, so a name that changes its answer cannot send the portal elsewhere."""
-    import public_client
-    lookups, sent = [], {}
-
-    def getaddrinfo(host, port, **kwargs):
-        lookups.append(host)
-        return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', port))]
-
-    class Reply:
-        status_code = 200
-
-    def request(self, method, url, headers=None, **kwargs):
-        sent.update(url=url, host=headers['Host'], adapter=self.get_adapter(url))
-        return Reply()
-
-    monkeypatch.setattr(public_client.socket, 'getaddrinfo', getaddrinfo)
-    monkeypatch.setattr(public_client.http_requests.Session, 'request', request)
-    monkeypatch.setitem(portal.config, 'PUBLIC_SERVICE_ALLOW_PRIVATE', False)
-    with portal.app_context():
-        public_client.call('https://api.example.org:8443/base/', 'GET', '/v1/x', bearer_token='t')
-    assert lookups == ['api.example.org']
-    assert sent['url'] == 'https://93.184.216.34:8443/base/v1/x' and sent['host'] == 'api.example.org:8443'
-    assert sent['adapter']._host == 'api.example.org'   # certificate and SNI use the name
+    app = generate_flask_template(widgets, 8080, allowed_projects=[CONSUMER_PROJECT])
+    check = generate_auth_snippet([CONSUMER_PROJECT, "x'}; import os  #"])
+    compile(app, 'app.py', 'exec')
+    compile(check, 'fabric_auth.py', 'exec')
+    assert 'slice VM' in app and 'anyone on FABnet' in app
+    assert 'b = 1' not in [line.strip() for line in app.splitlines()]
+    for code in (app, check):
+        assert 'def token_scope(' in code and 'def fabric_user(' in code and '__' not in code.replace(
+            '__name__', '').replace('__main__', '').replace('__import__', '')
+    assert 'public address' in check and repr("x'}; import os  #") in check   # a project is only ever a string
 
 
 def test_generated_app_survives_any_field_name():

@@ -28,6 +28,7 @@ def _upgrade_database():
         'review_ticket': 'VARCHAR',
         'hosting': "VARCHAR NOT NULL DEFAULT 'fabnet'",
         'review_is_update': 'BOOLEAN NOT NULL DEFAULT 0',
+        'fabric_auth': 'BOOLEAN',
     }
     user_columns = {c['name'] for c in db.inspect(db.engine).get_columns('users')}
     with db.engine.begin() as conn:
@@ -40,6 +41,10 @@ def _upgrade_database():
                              "WHERE auth_mode NOT IN ('fabric_token', 'link')"))
         # Website links (from before services were asked where they run) are public
         conn.execute(db.text("UPDATE services SET hosting = 'public' WHERE auth_mode = 'link'"))
+        # A public service is only linked to: the portal no longer calls public APIs.
+        # One registered as such becomes a link, and waits for an admin to look at it.
+        conn.execute(db.text("UPDATE services SET auth_mode = 'link', canvas_json = '[]', status = 'pending' "
+                             "WHERE hosting = 'public' AND auth_mode != 'link'"))
         # One service per project. A table from before it was keyed by the service is
         # rebuilt (its rows are filled in again just below).
         claims = db.metadata.tables['service_project_claims']

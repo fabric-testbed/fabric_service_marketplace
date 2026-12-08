@@ -97,7 +97,7 @@ def complete_request(service_name):
                                  "3 to 50 characters (and not a reserved word)."}), 400
     if not title or len(title) > MAX_TITLE_LENGTH:
         return jsonify({"field": "title", "error": f"Give the service a name (up to {MAX_TITLE_LENGTH} characters)."}), 400
-    error = _validate_public_address(url, api=False)
+    error = _validate_public_address(url)
     if error:
         return jsonify({"field": "link_url", "error": str(error)}), 400
     if len(details) > MAX_DETAILS_LENGTH:
@@ -156,11 +156,9 @@ def change_link_url(service_name):
         return jsonify({"error": "This is a request: add the service first."}), 400
     data = request.json or {}
     url = (data.get('link_url') or '').strip()
-    error = _validate_public_address(url, api=service.auth_mode != 'link')
+    error = _validate_public_address(url)
     if error:
         return jsonify({"field": "link_url", "error": error}), 400
-    if service.auth_mode != 'link':
-        url = url.rstrip('/')
     shown = data.get('current_link_url') or ''
     if url == shown:
         return jsonify({"field": "link_url", "error": "That is already its web address."}), 400
