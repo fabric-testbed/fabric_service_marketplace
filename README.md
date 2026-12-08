@@ -38,7 +38,7 @@ How users are identified and how a service checks a FABRIC token:
               ▼
 ┌────────────────────────────┐
 │ service_node/              │  Service author's VMs, in their own slices
-│ author's Flask app         │  - optionally checks the user's token with FABRIC
+│ author's Flask app         │  - checks the user's FABRIC token itself
 └────────────────────────────┘
 ```
 
