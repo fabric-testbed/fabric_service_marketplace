@@ -226,6 +226,8 @@ Check with `curl -sI https://uis.fabric-testbed.net | head -1` on the portal.
 ## 3. Service authors
 
 Every service belongs to one FABRIC **service project** that the author owns.
+Every owner of that project can edit or delete the service, and sees it under
+My Services, whoever registered it.
 Register lists all of them, in two groups: *New service* (projects without a
 service) and *Already has a service: update it*; choosing one of the latter
 replaces the form with a link to that service's edit page. Authors who own none
@@ -247,9 +249,11 @@ has its own web interface**:
 
 | Answer | Fields | Users |
 |---|---|---|
-| FABnet (with or without a web UI) | nodes (FABnet address, port), widget, Flask app | call it from its page; the gateway relays to the nodes. A web UI on FABnet cannot be opened from browsers: put the Flask app in front of it |
-| Public, no web interface | HTTPS address of the Flask app, widget | call it from its page; the portal calls the address directly |
-| Public, own web interface | web address | open the address; nothing to install |
+| FABnet (with or without a web UI) | nodes (FABnet address, port; at most 10), the form users fill in, Flask app | call it from its page; the gateway relays to the nodes. A web UI on FABnet cannot be opened from browsers: put the Flask app in front of it |
+| Public, no web interface | HTTPS address of the Flask app, the form users fill in | call it from its page; the portal calls the address directly |
+| Public, own web interface | web address (HTTPS) | open the address; nothing to install |
+
+The web interface question is asked only for a public address.
 
 **Every service gets a security review.** Submitting saves it as *Waiting for
 security review* (not listed; only the owner and admins see its page) and:
@@ -275,19 +279,26 @@ security review* (not listed; only the owner and admins see its page) and:
 
 An admin approves (or rejects) it under **Services waiting for security
 review** on the Admin page, which shows where it runs and its endpoints. The
-owner can set up the Flask app while the review is under way. Afterwards:
-changing the nodes, ports, address or the answers in step 2 sends the service
-for review again (it is unlisted until approved); other edits are saved at
-once. Editing a rejected service asks again. Services listed before reviews
-covered every service stay listed.
+owner can set up the Flask app while the review is under way; the portal
+shows Active / Inactive, and calls the app's `/health`, only once the service
+is approved. Afterwards: changing the nodes, ports, address, the answers in
+step 2, or the endpoint or method sends the service for review again. The
+portal asks before saving such a change, because the service is unlisted until
+it is approved. Other edits are saved at once. Editing a rejected service asks
+for review again. Services listed before reviews covered every service stay
+listed.
 
 ### FABnet service (app on my FABRIC nodes)
 
 The author fills in the registration form: the service's name (free text; the
 address of its page, e.g. `fabric-llm-service`, is filled in from it and cannot
 be changed later), its service project (picked by name from the service
-projects the author owns), its nodes, and the widget (endpoint, method, input
-and output fields). Problems are shown on the field they belong to. The portal
+projects the author owns), its nodes, and the form users fill in (title,
+endpoint, method, the fields users fill in and the results shown to them).
+Problems are shown on the field they belong to. The names of fields and results
+go into the generated code and the calls to the service, so they use letters,
+digits and `_` only (`start_time`); their labels can be any text. The
+description is one line of at most 600 characters. The portal
 then shows a Flask app built from that form. On each VM in the author's slice,
 with FABnetv6 or FABNetv4 attached:
 
@@ -357,16 +368,19 @@ a machine with a public IP or DNS name, served over **HTTPS** (e.g. behind nginx
 with a Let's Encrypt certificate): the portal sends users' FABRIC tokens to it.
 Register its base address, e.g. `https://api.example.org:8443`; the widget's
 endpoint is added to it. The portal calls it directly, without the gateway,
-refuses redirects, and refuses any address that is not public (it resolves the
-name on every call; FABnet and private addresses are refused).
+refuses redirects, and refuses any address that is not public: it resolves the
+name on every call, refuses FABnet and private addresses, and connects to the
+address it checked (the certificate is still checked against the name).
 `PORTAL_PUBLIC_SERVICE_ALLOW_PRIVATE=true` lifts this (and allows `http://`) for
 development and tests only.
 
 **Own web interface.** For a website that checks FABRIC sign-in itself (the
-user's FABRIC account or token). Nothing to install: register its web address.
+user's FABRIC account or token). Nothing to install: register its web address,
+which must start with `https://`.
 Once approved the portal lists it and links members of the service project to
-it. An admin can also change the address of a listed public service after a
-help desk review, without unlisting it (**Change web address** on the Admin page).
+it. An admin can also change the address of any public service (website or
+API) after a help desk review, with **Change web address** on the Admin page:
+the service keeps its status, so a listed one stays listed.
 
 Web service requests from before registration took the details (*Requested*)
 are still completed or rejected by an admin under **Web service requests**.
@@ -466,13 +480,13 @@ then `sudo bash restart.sh`.
   shared a project keep it). Users who own none see "You do not own any service project"
   with a button to request one. Ownership is read from FABRIC at sign-in, so someone newly made an
   owner logs out and signs in again.
-- Every service is listed only after an admin approves its security review.
+- A service is listed only after an admin approves its security review.
 - Project memberships are read from FABRIC at login and again before a service
   call once they are older than `PORTAL_MEMBERSHIP_REFRESH_SECONDS` (default
   300), so someone removed from a service project loses access within that time.
 - A token pasted on `/token_test` is only passed to services of the project it
   was made for.
-- Every service is listed. The ones a user cannot use yet are marked
+- Every approved service is listed, for everyone. The ones a user cannot use yet are marked
   **Request access**; the service's page links to its project on the
   FABRIC portal (`FABRIC_PORTAL_URL`), where the user asks to join. After being
   added they log out and sign in again.
@@ -514,8 +528,8 @@ If a later version changes `deploy.sh` or the Nginx config, run
 `sudo bash deploy.sh` instead of `restart.sh`; it keeps the same files.
 
 On start-up the portal upgrades an older database: missing columns are added,
-and services from the old API-key mode become "App on my FABRIC nodes"
-services (their authors must run the newly generated app).
+and services from the old API-key mode become FABnet services that receive
+the user's FABRIC token (their authors must run the newly generated app).
 
 ---
 
