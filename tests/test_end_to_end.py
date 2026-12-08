@@ -2446,8 +2446,12 @@ def test_review_text_says_whether_the_service_is_new_or_updated(portal, service)
     assert owner.post('/api/register_service', json=reg).status_code == 201
     page = owner.get('/register_service/success/new-or-update').get_data(as_text=True)
     assert 'Security review: ' in page and 'This request is for: Review of a new service' in page
+    assert 'Choose "Review of a new service"' in page and 'id="open-review-form"' not in page
     resp = owner.post('/api/update_service', json=dict(reg, link_url='https://example.org/moved'))
     assert resp.status_code == 200, resp.json
     page = owner.get('/my_services').get_data(as_text=True)
     assert 'This request is for: Update of an existing service' in page
     assert 'Security review (update): ' in page and 'https://example.org/moved' in page
+    # No tab was opened for an edit: its page offers the form and the choice to make
+    page = owner.get('/register_service/success/new-or-update').get_data(as_text=True)
+    assert 'id="open-review-form"' in page and 'choose "Update of an existing' in page

@@ -37,14 +37,23 @@
                 {% if service.review_ticket %}
                 The review of <strong>{{ service.display_name }}</strong> was filed on the FABRIC help desk:
                 <strong>{{ service.review_ticket }}</strong>.
+                {% elif review_form_url and service.review_is_update %}
+                {# An edit opens no tab beforehand: whether it needs a review is known only once saved #}
+                Your changes need a new security review.
+                <a href="{{ review_form_url }}" target="_blank" rel="noopener" class="alert-link">Open the security review form</a>
+                of the FABRIC help desk (the service project is filled in), choose "Update of an existing
+                service", fill in the rest from the review text below and submit it.
                 {% elif review_form_url %}
                 The security review form of the FABRIC help desk opened in a new tab, with the service project
-                filled in. Choose "Security review of a service", fill in the form from the review text below
+                filled in. Choose "Review of a new service", fill in the rest from the review text below
                 and submit it. If it did not open:
                 <a href="{{ review_form_url }}" target="_blank" rel="noopener" class="alert-link">open the security review form</a>.
                 {% endif %}
                 Once an admin approves it, it is listed for members of your service project. Until then only
                 you and the admins can see its page:</p>
+            {% if review_form_url and service.review_is_update %}
+            <a class="btn btn-primary btn-sm mb-3" id="open-review-form" href="{{ review_form_url }}" target="_blank" rel="noopener">Open the security review form &#8599;</a>
+            {% endif %}
             {% if review_form_url %}{{ review_details() }}{% endif %}
         {% else %}
         <div class="alert alert-success">
