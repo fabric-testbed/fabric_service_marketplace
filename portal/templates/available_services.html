@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Available Services - FABRIC Service Marketplace{% endblock %}
 {% block content %}
-<h2 class="mb-4">Available FABRIC Services</h2>
+<div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-3">
+    <h2 class="mb-0">Explore FABRIC Services</h2>
+    {% if services %}<span class="text-muted small" id="result-count">{{ services|length }} service{{ '' if services|length == 1 else 's' }}</span>{% endif %}
+</div>
 
 {% if current_user %}
 <div class="alert alert-light border small">
@@ -21,61 +24,159 @@
 {% endif %}
 
 {% if services %}
-<div class="row g-2 align-items-center mb-3">
-    <div class="col-md-5">
-        <input type="search" id="service-search" class="form-control" placeholder="Search services"
-               aria-label="Search services" autocomplete="off">
-    </div>
-    {% if current_user and usable|length < services|length %}
-    <div class="col-auto">
-        <div class="form-check mb-0">
-            <input class="form-check-input" type="checkbox" id="only-usable">
-            <label class="form-check-label small" for="only-usable">Only services I can use</label>
-        </div>
-    </div>
-    {% endif %}
-</div>
-<div class="row row-cols-1 row-cols-md-3 g-4" id="service-list">
-    {% for svc in services %}
-    <div class="col service-col" data-usable="{{ 'yes' if svc.id in usable else 'no' }}"
-         data-text="{{ (svc.display_name ~ ' ' ~ svc.name ~ ' ' ~ svc.description ~ ' ' ~ (svc.details or '') ~ ' ' ~ svc.owner.username)|lower }}">
-        <a href="/available_services/{{ svc.name }}" class="text-decoration-none">
-            <div class="card h-100 shadow-sm service-card{% if svc.id not in usable %} service-card-locked{% endif %}">
-                <div class="card-img-top d-flex align-items-center justify-content-center"
-                     style="height: 120px; background-color: {{ svc.icon_color }}20;">
-                    <div class="rounded-circle d-flex align-items-center justify-content-center service-icon"
-                         style="width: 60px; height: 60px; background-color: {{ svc.icon_color }};">
-                        <span class="text-white fw-bold fs-4">
-                            {{ svc.name[0]|upper }}
-                        </span>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <h5 class="card-title">{{ svc.display_name }}</h5>
-                    <p class="card-text text-muted small service-card-text">{{ svc.description }}</p>
-                </div>
-                <div class="card-footer bg-transparent d-flex justify-content-between align-items-center">
-                    <small class="text-muted">by {{ svc.owner.username }}</small>
-                    {% if svc.auth_mode == 'link' %}<span class="badge bg-info text-dark" title="Runs at its own public address: the portal links to it">Public</span>{% endif %}
-                    {% if svc.id not in usable %}
-                        {% if current_user %}
-                        <span class="badge bg-warning text-dark" title="You are not a member of this service's FABRIC service project">Request access</span>
-                        {% else %}
-                        <span class="badge bg-light text-dark border">Log in to use</span>
-                        {% endif %}
-                    {% endif %}
-                    {% if active[svc.id] %}
-                        <span class="badge bg-success">Active</span>
-                    {% elif active[svc.id] is not none %}
-                        <span class="badge bg-secondary" title="Its app is not answering on any node">Inactive</span>
-                    {% endif %}
+{% set fabric_count = services|selectattr('fabric_hosted')|list|length %}
+{% set fabnet_count = services|selectattr('hosting', 'equalto', 'fabnet')|list|length %}
+<div class="row g-4">
+    <!-- Filters -->
+    <aside class="col-lg-3" aria-label="Filters">
+        <div class="catalog-filters">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <strong>Filters</strong>
+                <button type="button" class="btn btn-link btn-sm p-0 d-none" id="clear-filters">Clear all</button>
+            </div>
+
+            {% if fabric_count %}
+            <div class="filter-group">
+                <div class="form-check form-switch">
+                    <input class="form-check-input catalog-filter" type="checkbox" role="switch" id="f-fabric" data-param="fabric">
+                    <label class="form-check-label" for="f-fabric">
+                        <span class="badge badge-fabric">FABRIC</span> Hosted by FABRIC
+                        <span class="text-muted small">({{ fabric_count }})</span>
+                    </label>
                 </div>
             </div>
-        </a>
+            {% endif %}
+
+            {% if current_user and usable|length < services|length %}
+            <div class="filter-group">
+                <div class="filter-title">Access</div>
+                <div class="form-check">
+                    <input class="form-check-input catalog-filter" type="checkbox" id="only-usable" data-param="usable">
+                    <label class="form-check-label" for="only-usable">Services I can use
+                        <span class="text-muted small">({{ usable|length }})</span></label>
+                </div>
+            </div>
+            {% endif %}
+
+            {% if fabnet_count and fabnet_count < services|length %}
+            <div class="filter-group">
+                <div class="filter-title">Where it runs</div>
+                {% for value, label, count, hint in [('fabnet', 'FABRIC nodes', fabnet_count, 'Used from its page here'),
+                                                    ('public', 'Public address', services|length - fabnet_count, 'Opens at its own web address')] %}
+                <div class="form-check" title="{{ hint }}">
+                    <input class="form-check-input catalog-filter-hosting" type="checkbox" id="f-hosting-{{ value }}" value="{{ value }}">
+                    <label class="form-check-label" for="f-hosting-{{ value }}">{{ label }}
+                        <span class="text-muted small">({{ count }})</span></label>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if tags %}
+            <div class="filter-group">
+                <div class="filter-title">Tags</div>
+                <div id="tag-filters">
+                {% for tag, count in tags %}
+                <div class="form-check{% if loop.index > 12 %} extra-tag d-none{% endif %}">
+                    <input class="form-check-input catalog-filter-tag" type="checkbox" id="f-tag-{{ loop.index }}" value="{{ tag }}">
+                    <label class="form-check-label" for="f-tag-{{ loop.index }}">{{ tag }}
+                        <span class="text-muted small">({{ count }})</span></label>
+                </div>
+                {% endfor %}
+                </div>
+                {% if tags|length > 12 %}
+                <button type="button" class="btn btn-link btn-sm p-0" id="more-tags">Show all {{ tags|length }} tags</button>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </aside>
+
+    <!-- Results -->
+    <div class="col-lg-9">
+        <div class="row g-2 align-items-center mb-3">
+            <div class="col-sm">
+                <input type="search" id="service-search" class="form-control" placeholder="Search services, tags, owners"
+                       aria-label="Search services" autocomplete="off">
+            </div>
+            <div class="col-auto">
+                <select id="service-sort" class="form-select" aria-label="Sort services">
+                    <option value="recommended">Recommended</option>
+                    <option value="newest">Newest</option>
+                    <option value="name">Name A–Z</option>
+                </select>
+            </div>
+            <div class="col-auto">
+                <div class="btn-group" role="group" aria-label="Layout">
+                    <button type="button" class="btn btn-outline-secondary view-btn active" data-view="grid" aria-pressed="true" title="Grid">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="1" y="1" width="6" height="6" rx="1"/><rect x="9" y="1" width="6" height="6" rx="1"/><rect x="1" y="9" width="6" height="6" rx="1"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+                        <span class="visually-hidden">Grid</span></button>
+                    <button type="button" class="btn btn-outline-secondary view-btn" data-view="list" aria-pressed="false" title="List">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="1" y="2" width="14" height="3" rx="1"/><rect x="1" y="6.5" width="14" height="3" rx="1"/><rect x="1" y="11" width="14" height="3" rx="1"/></svg>
+                        <span class="visually-hidden">List</span></button>
+                </div>
+            </div>
+        </div>
+
+        <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-4" id="service-list">
+            {% for svc in services %}
+            <div class="col service-col" data-order="{{ loop.index0 }}"
+                 data-usable="{{ 'yes' if svc.id in usable else 'no' }}"
+                 data-fabric="{{ 'yes' if svc.fabric_hosted else 'no' }}"
+                 data-hosting="{{ svc.hosting }}"
+                 data-created="{{ svc.created_at.isoformat() if svc.created_at else '' }}"
+                 data-name="{{ svc.display_name|lower }}"
+                 data-tags="{{ svc.tags|tojson|forceescape }}"
+                 data-text="{{ (svc.display_name ~ ' ' ~ svc.name ~ ' ' ~ (svc.description or '') ~ ' ' ~ (svc.details or '') ~ ' ' ~ svc.owner.username ~ ' ' ~ svc.tags|join(' ') ~ (' fabric' if svc.fabric_hosted else ''))|lower }}">
+                <div class="card h-100 shadow-sm service-card{% if svc.id not in usable %} service-card-locked{% endif %}{% if svc.fabric_hosted %} service-card-fabric{% endif %}">
+                    <div class="card-img-top service-card-banner d-flex align-items-center justify-content-center"
+                         style="background-color: {{ svc.icon_color }}20;">
+                        <div class="rounded-circle d-flex align-items-center justify-content-center service-icon"
+                             style="background-color: {{ svc.icon_color }};">
+                            <span class="text-white fw-bold fs-4">{{ svc.name[0]|upper }}</span>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <h5 class="card-title mb-1">
+                            <a href="/available_services/{{ svc.name }}" class="stretched-link text-reset text-decoration-none">{{ svc.display_name }}</a>
+                        </h5>
+                        <div class="small text-muted mb-2">
+                            {% if svc.fabric_hosted %}<span class="badge badge-fabric me-1" title="Run by the FABRIC team">FABRIC</span>{% endif %}
+                            by {{ svc.owner.username }}
+                        </div>
+                        <p class="card-text text-muted small service-card-text">{{ svc.description }}</p>
+                        {% if svc.tags %}
+                        <div class="service-tags">
+                            {% for tag in svc.tags %}<button type="button" class="badge rounded-pill tag-pill me-1" data-tag="{{ tag }}" title="Show services tagged {{ tag }}">{{ tag }}</button>{% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+                    <div class="card-footer bg-transparent d-flex flex-wrap gap-1 justify-content-end align-items-center">
+                        {% if svc.auth_mode == 'link' %}<span class="badge bg-info text-dark" title="Runs at its own public address: the portal links to it">Public</span>{% endif %}
+                        {% if svc.id not in usable %}
+                            {% if current_user %}
+                            <span class="badge bg-warning text-dark" title="You are not a member of this service's FABRIC service project">Request access</span>
+                            {% else %}
+                            <span class="badge bg-light text-dark border">Log in to use</span>
+                            {% endif %}
+                        {% endif %}
+                        {% if active[svc.id] %}
+                            <span class="badge bg-success">Active</span>
+                        {% elif active[svc.id] is not none %}
+                            <span class="badge bg-secondary" title="Its app is not answering on any node">Inactive</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="text-center mt-5 d-none" id="no-match">
+            <p class="text-muted mb-2">No services match.</p>
+            <p class="text-muted small mb-2 d-none" id="missing-filters"></p>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="clear-filters-empty">Clear filters</button>
+        </div>
     </div>
-    {% endfor %}
 </div>
-<p class="text-muted text-center mt-5 d-none" id="no-match">No services match.</p>
 {% else %}
 <div class="text-center mt-5">
     <p class="text-muted fs-5">No services to show.</p>
@@ -85,25 +186,138 @@
 
 {% block scripts %}
 <script>
-// Show only the services that match the search box and the "can use" checkbox
+// Filter, sort and lay out the catalog in the browser. The choices are kept in the
+// address (?q=&tag=&hosting=&fabric=1&usable=1&sort=&view=) so a filtered view can be shared.
 (function () {
     const search = document.getElementById('service-search');
     if (!search) return;
-    const onlyUsable = document.getElementById('only-usable');
-    const cards = document.querySelectorAll('.service-col');
+    const list = document.getElementById('service-list');
+    const cards = Array.from(list.querySelectorAll('.service-col'));
+    cards.forEach(card => { card.tags = JSON.parse(card.dataset.tags || '[]'); });
+    const sort = document.getElementById('service-sort');
+    const switches = document.querySelectorAll('.catalog-filter');           // fabric, usable
+    const tagBoxes = document.querySelectorAll('.catalog-filter-tag');
+    const hostingBoxes = document.querySelectorAll('.catalog-filter-hosting');
+    const viewButtons = document.querySelectorAll('.view-btn');
+    const checked = boxes => Array.from(boxes).filter(b => b.checked).map(b => b.value);
+    let view = 'grid';
+    // Filters in the address that have no checkbox here (say, a tag no listed service has
+    // any more): kept, so the page says nothing matches instead of quietly showing everything
+    let missing = {tags: [], hosting: [], switches: []};
+
+    function readAddress() {
+        const params = new URLSearchParams(window.location.search);
+        search.value = params.get('q') || '';
+        const tags = params.getAll('tag'), hosting = params.getAll('hosting');
+        tagBoxes.forEach(b => { b.checked = tags.includes(b.value); });
+        hostingBoxes.forEach(b => { b.checked = hosting.includes(b.value); });
+        switches.forEach(s => { s.checked = params.get(s.dataset.param) === '1'; });
+        const values = boxes => Array.from(boxes).map(b => b.value);
+        const names = Array.from(switches).map(s => s.dataset.param);
+        missing = {
+            tags: tags.filter(t => !values(tagBoxes).includes(t)),
+            hosting: hosting.filter(h => !values(hostingBoxes).includes(h)),
+            switches: ['fabric', 'usable'].filter(n => params.get(n) === '1' && !names.includes(n)),
+        };
+        if (['recommended', 'newest', 'name'].includes(params.get('sort'))) sort.value = params.get('sort');
+        view = params.get('view') === 'list' ? 'list' : 'grid';
+        // A checked tag beyond the first twelve is shown
+        if (tags.length) document.querySelectorAll('.extra-tag').forEach(row => {
+            if (row.querySelector('input').checked) row.classList.remove('d-none');
+        });
+    }
+
+    function writeAddress() {
+        const params = new URLSearchParams();
+        if (search.value.trim()) params.set('q', search.value.trim());
+        [...checked(tagBoxes), ...missing.tags].forEach(t => params.append('tag', t));
+        [...checked(hostingBoxes), ...missing.hosting].forEach(h => params.append('hosting', h));
+        switches.forEach(s => { if (s.checked) params.set(s.dataset.param, '1'); });
+        missing.switches.forEach(n => params.set(n, '1'));
+        if (sort.value !== 'recommended') params.set('sort', sort.value);
+        if (view !== 'grid') params.set('view', view);
+        const query = params.toString();
+        history.replaceState(null, '', window.location.pathname + (query ? '?' + query : ''));
+    }
+
     function apply() {
         const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+        const tags = [...checked(tagBoxes), ...missing.tags];
+        const hosting = [...checked(hostingBoxes), ...missing.hosting];
+        const want = {};
+        switches.forEach(s => { want[s.dataset.param] = s.checked; });
+        missing.switches.forEach(n => { want[n] = true; });
         let shown = 0;
         cards.forEach(card => {
             const match = words.every(w => card.dataset.text.includes(w))
-                && !(onlyUsable && onlyUsable.checked && card.dataset.usable !== 'yes');
+                && (!tags.length || tags.some(t => card.tags.includes(t)))   // any of the chosen tags
+                && (!hosting.length || hosting.includes(card.dataset.hosting))
+                && !(want.fabric && card.dataset.fabric !== 'yes')
+                && !(want.usable && card.dataset.usable !== 'yes');
             card.classList.toggle('d-none', !match);
             if (match) shown++;
         });
+        // Order
+        const by = {
+            recommended: (a, b) => a.dataset.order - b.dataset.order,
+            newest: (a, b) => b.dataset.created.localeCompare(a.dataset.created),
+            name: (a, b) => a.dataset.name.localeCompare(b.dataset.name),
+        }[sort.value];
+        cards.slice().sort(by).forEach(card => list.appendChild(card));
+        // Layout
+        list.classList.toggle('catalog-list', view === 'list');
+        list.classList.toggle('row-cols-md-2', view === 'grid');
+        list.classList.toggle('row-cols-xl-3', view === 'grid');
+        viewButtons.forEach(b => {
+            const on = b.dataset.view === view;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
         document.getElementById('no-match').classList.toggle('d-none', shown > 0);
+        const gone = document.getElementById('missing-filters');
+        gone.textContent = missing.tags.length
+            ? `No listed service has the tag${missing.tags.length > 1 ? 's' : ''} ${missing.tags.join(', ')}.` : '';
+        gone.classList.toggle('d-none', !gone.textContent);
+        document.getElementById('result-count').textContent =
+            shown === cards.length ? `${cards.length} service${cards.length === 1 ? '' : 's'}`
+                                   : `${shown} of ${cards.length} services`;
+        const filtering = words.length || tags.length || hosting.length || Object.values(want).some(Boolean);
+        document.getElementById('clear-filters').classList.toggle('d-none', !filtering);
+        writeAddress();
     }
+
+    function clearFilters() {
+        search.value = '';
+        [...tagBoxes, ...hostingBoxes, ...switches].forEach(b => { b.checked = false; });
+        missing = {tags: [], hosting: [], switches: []};
+        apply();
+    }
+
     search.addEventListener('input', apply);
-    if (onlyUsable) onlyUsable.addEventListener('change', apply);
+    sort.addEventListener('change', apply);
+    [...tagBoxes, ...hostingBoxes, ...switches].forEach(b => b.addEventListener('change', apply));
+    viewButtons.forEach(b => b.addEventListener('click', () => { view = b.dataset.view; apply(); }));
+    document.getElementById('clear-filters').addEventListener('click', clearFilters);
+    document.getElementById('clear-filters-empty').addEventListener('click', clearFilters);
+    const more = document.getElementById('more-tags');
+    if (more) more.addEventListener('click', () => {
+        document.querySelectorAll('.extra-tag').forEach(row => row.classList.remove('d-none'));
+        more.remove();
+    });
+    // A tag on a card filters by it (it sits above the card's link)
+    list.addEventListener('click', e => {
+        const pill = e.target.closest('.tag-pill');
+        if (!pill) return;
+        e.preventDefault();
+        const box = Array.from(tagBoxes).find(b => b.value === pill.dataset.tag);
+        if (!box) return;
+        box.checked = true;
+        box.closest('.form-check').classList.remove('d-none');
+        apply();
+    });
+
+    readAddress();
+    apply();
 })();
 </script>
 {% endblock %}

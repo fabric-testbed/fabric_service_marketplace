@@ -59,9 +59,10 @@ class Config:
 
     # The FABRIC portal, where users ask to join a project (<url>/projects/<uuid>)
     FABRIC_PORTAL_URL = os.environ.get('FABRIC_PORTAL_URL', 'https://portal.fabric-testbed.net').rstrip('/')
-    # Each service project has one service (on by default). Services that already
-    # shared a project keep it; only new registrations and project changes are checked.
-    ONE_SERVICE_PER_PROJECT = os.environ.get('PORTAL_ONE_SERVICE_PER_PROJECT', 'true').strip().lower() not in ('0', 'false', 'no')
+    # A service project may have several services (the default). Turned on, each
+    # service project has one service: services that already shared a project keep it;
+    # only new registrations and project changes are checked.
+    ONE_SERVICE_PER_PROJECT = os.environ.get('PORTAL_ONE_SERVICE_PER_PROJECT', 'false').strip().lower() in ('1', 'true', 'yes')
 
     # Asking for a new service project: help desk request type 135 on help portal 2.
     # The requester copies their FABRIC UUID into its Project Lead UUID question.

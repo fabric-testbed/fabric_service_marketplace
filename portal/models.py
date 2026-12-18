@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 
 from flask_sqlalchemy import SQLAlchemy
@@ -73,6 +74,11 @@ class Service(db.Model):
     # Its latest review is of a change to a listed or reviewed service, not a new one
     review_is_update = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     icon_color = db.Column(db.String, default='#3B82F6')
+    # Its owner's tags (JSON array of lowercase words), for filtering the catalog
+    tags_json = db.Column(db.Text, nullable=True)
+    # Run by the FABRIC team: marked by an admin only, shown with a FABRIC badge and
+    # listed first. Not a tag, so owners cannot give it to their own services.
+    fabric_hosted = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     canvas_json = db.Column(db.Text, nullable=False)  # JSON array of widgets
     # 'active' | 'pending' (waiting for its security review: registered, or where it runs
     # was changed) | 'rejected' (its owner can edit it to ask again) | 'requested' (a web
@@ -90,6 +96,14 @@ class Service(db.Model):
     @property
     def display_name(self):
         return self.title or self.name
+
+    @property
+    def tags(self):
+        try:
+            tags = json.loads(self.tags_json) if self.tags_json else []
+        except ValueError:
+            return []
+        return [t for t in tags if isinstance(t, str)] if isinstance(tags, list) else []
 
     @property
     def kind_label(self):

@@ -103,9 +103,8 @@ def portal(gateway, fabric_uis, tmp_path_factory):
         FABRIC_UIS_URL=fabric_uis,
         FABRIC_CREDMGR_URL=fabric_uis,  # the stand-in also plays the Credential Manager
         PORTAL_SERVICE_NODE_NETWORK='::1/128',
-        # Most tests register many services under the one test project; the rule
-        # has its own tests (test_one_service_per_project*)
-        PORTAL_ONE_SERVICE_PER_PROJECT='false',
+        # The default: many services under the one test project. The optional
+        # one-service rule has its own tests (test_one_service_per_project*)
         GATEWAY_URL=gateway,
         GATEWAY_SHARED_SECRET=SECRET,
         GATEWAY_TLS_VERIFY='false',
@@ -1424,8 +1423,8 @@ def test_service_list_greys_out_services_the_user_cannot_use(portal, service):
 
     def locked(page, name):
         """True if the service's card is greyed out, False if usable. It must be listed."""
-        card = re.search(rb'href="/available_services/' + name.encode() + rb'".*?card-footer.*?</div>\s*</div>',
-                         page, re.S)
+        card = re.search(rb'<div class="col service-col"(?:(?!service-col).)*?href="/available_services/'
+                         + name.encode() + rb'"', page, re.S)
         assert card, f'{name} is not listed'
         return b'service-card-locked' in card.group(0)
 
@@ -1810,7 +1809,7 @@ def test_services_list_search_and_usable_first(portal, service):
     login(owner, 'TestAuthor')
     page = owner.get('/available_services').get_data(as_text=True)
     assert 'id="service-search"' in page
-    flags = re.findall(r'class="col service-col" data-usable="(yes|no)"', page)
+    flags = re.findall(r'class="col service-col"[^>]*?data-usable="(yes|no)"', page)
     assert flags and flags == sorted(flags, reverse=True)   # every "yes" before any "no"
     assert ('id="only-usable"' in page) == ('no' in flags)
     # Visitors are not offered the filter: they can use nothing until they log in
@@ -1896,6 +1895,19 @@ def portal_config(portal, **values):
         yield
     finally:
         portal.config.update(original)
+
+
+def test_several_services_per_project_by_default(portal, service):
+    assert portal.config['ONE_SERVICE_PER_PROJECT'] is False
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    for name in ('second-in-project', 'third-in-project'):
+        resp = owner.post('/api/register_service',
+                          json=dict(NODE_SERVICE, service_name=name, access_project_ids=[CONSUMER_PROJECT]))
+        assert resp.status_code == 201, resp.json
+    # The form offers the project for a new service, not for updating the existing one
+    page = owner.get('/register_service').get_data(as_text=True)
+    assert 'window.USED_PROJECTS = {}' in page and 'a project can have several services' in page
 
 
 def test_one_service_per_project(portal, service):
@@ -2786,3 +2798,82 @@ def test_node_can_also_require_the_tokens_issuer_and_audience(fabric_uis, monkey
     assert (user is not None) is accepted and (refused is None) is accepted
     if not accepted:
         assert refused[0] == 401
+
+
+# ── Catalog: tags and the FABRIC badge ──
+
+def _tagged_payload(name, port, tags):
+    return {'service_name': name, 'hosting': 'fabnet', 'access_project_ids': [CONSUMER_PROJECT],
+            'description': f'{name} service', 'tags': tags,
+            'nodes': [{'name': 'n', 'ipv6': '::1', 'port': port}],
+            'widgets': [{'id': 'w1', 'type': 'button', 'label': 'Echo',
+                         'endpoint': '/api/echo', 'method': 'GET'}]}
+
+
+def test_owner_tags_a_service_without_a_new_review(portal, service, node):
+    from models import Service
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    body = _tagged_payload('tagged-svc', node['port'], ['LLM', ' Data  Science ', 'llm'])
+    assert owner.post('/api/register_service', json=body).status_code == 201
+    with portal.app_context():
+        assert Service.query.filter_by(name='tagged-svc').one().tags == ['llm', 'data science']
+    approve(portal, 'tagged-svc')
+
+    # Changing tags is not a change of what was reviewed
+    resp = owner.post('/api/update_service', json=dict(body, tags=['monitoring']))
+    assert resp.status_code == 200 and resp.json['review_needed'] is False, resp.json
+    # An older client that sends no tags keeps them
+    resp = owner.post('/api/update_service', json={k: v for k, v in body.items() if k != 'tags'})
+    assert resp.status_code == 200
+    with portal.app_context():
+        assert Service.query.filter_by(name='tagged-svc').one().tags == ['monitoring']
+    # The edit form shows them, and suggests tags of listed services
+    page = owner.get('/edit_service/tagged-svc').get_data(as_text=True)
+    assert '"tags": ["monitoring"]' in page and 'window.KNOWN_TAGS = [' in page
+
+
+@pytest.mark.parametrize('tags, error', [
+    (['ok'] * 1 + [f't{i}' for i in range(6)], 'at most 6 tags'),
+    (['x' * 25], 'is not a tag'),
+    (['<script>'], 'is not a tag'),
+    (['Official'], 'cannot be used as a tag'),
+    (['fabric-hosted'], 'cannot be used as a tag'),
+    ('llm', 'list of words'),
+])
+def test_bad_tags_are_refused(portal, node, tags, error):
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    resp = owner.post('/api/register_service', json=_tagged_payload('bad-tags', node['port'], tags))
+    assert resp.status_code == 400 and error in resp.json['error'] and resp.json.get('field') == 'tags', resp.json
+
+
+def test_catalog_filters_by_tag_and_lists_fabric_services_first(portal, service, node):
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    for name, tags in (('catalog-a', ['catalog-x', 'shared-tag']), ('catalog-b', ['shared-tag'])):
+        assert owner.post('/api/register_service', json=_tagged_payload(name, node['port'], tags)).status_code == 201
+        approve(portal, name)
+
+    # Only admins mark a service as hosted by FABRIC
+    assert owner.post('/admin/services/catalog-a/fabric_hosted', json={'fabric_hosted': True}).status_code == 403
+    admin = portal.test_client()
+    with as_admin(portal, admin, 'TestOutsider'):
+        assert admin.post('/admin/services/catalog-a/fabric_hosted', json={'fabric_hosted': 'yes'}).status_code == 400
+        resp = admin.post('/admin/services/catalog-a/fabric_hosted', json={'fabric_hosted': True})
+        assert resp.status_code == 200 and resp.json['fabric_hosted'] is True
+        assert 'Unmark FABRIC-hosted' in admin.get('/admin').get_data(as_text=True)
+
+    consumer = portal.test_client()
+    login(consumer, 'TestConsumer')
+    page = consumer.get('/available_services').get_data(as_text=True)
+    # Tag facets with counts, the FABRIC switch, and catalog-a (FABRIC's) before newer catalog-b
+    assert re.search(r'value="shared-tag">\s*<label[^>]*>shared-tag\s*<span[^>]*>\(2\)', page), page
+    assert 'id="f-fabric"' in page
+    assert page.index('href="/available_services/catalog-a"') < page.index('href="/available_services/catalog-b"')
+    assert 'data-fabric="yes"' in page and 'data-tag="catalog-x"' in page
+
+    with as_admin(portal, admin, 'TestOutsider'):
+        assert admin.post('/admin/services/catalog-a/fabric_hosted', json={'fabric_hosted': False}).status_code == 200
+    page = consumer.get('/available_services').get_data(as_text=True)
+    assert page.index('href="/available_services/catalog-b"') < page.index('href="/available_services/catalog-a"')

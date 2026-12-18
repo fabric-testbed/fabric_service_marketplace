@@ -1065,3 +1065,65 @@ pre, pre code, pre code.small, pre.small {
         display: none;
     }
 }
+
+/* ── Service catalog: filters, tags, FABRIC badge, list layout ── */
+.catalog-filters {
+    position: sticky;
+    top: 1rem;
+    background: var(--fp-surface);
+    border: 1px solid var(--fp-border);
+    border-radius: 0.5rem;
+    padding: 1rem;
+}
+.catalog-filters .filter-group + .filter-group {
+    border-top: 1px solid var(--fp-border-soft);
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+}
+.catalog-filters .filter-title {
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--fp-muted);
+    margin-bottom: 0.35rem;
+}
+.catalog-filters .form-check-label { overflow-wrap: anywhere; }
+@media (max-width: 991.98px) {
+    .catalog-filters { position: static; }
+}
+/* Run by the FABRIC team (an admin's mark) */
+.badge-fabric {
+    background-color: var(--fp-navy);
+    color: #fff;
+    border: 1px solid var(--fp-sky);
+}
+.service-card-fabric { border-top: 3px solid var(--fp-sky); }
+.service-card-banner { height: 120px; }
+.service-icon { width: 60px; height: 60px; flex: none; }
+/* Tags on a card sit above the card's link, so they can be clicked to filter */
+.service-tags { position: relative; z-index: 2; }
+.tag-pill {
+    border: 1px solid var(--fp-blue-tint-border);
+    background-color: var(--fp-blue-tint-fill);
+    color: var(--fp-status-info-fg);
+    font-weight: 500;
+    cursor: pointer;
+}
+.tag-pill:hover, .tag-pill:focus-visible { border-color: var(--fp-blue); }
+/* List layout: one row per service, the picture on the left */
+.catalog-list .service-col { width: 100%; }
+.catalog-list .service-card { flex-direction: row; flex-wrap: wrap; }
+.catalog-list .service-card-banner {
+    width: 96px; height: auto; min-height: 96px;
+    border-radius: var(--bs-card-inner-border-radius) 0 0 var(--bs-card-inner-border-radius);
+}
+.catalog-list .service-icon { width: 44px; height: 44px; }
+.catalog-list .card-body { flex: 1 1 260px; }
+.catalog-list .card-footer { flex: 0 0 auto; border-top: 0; align-self: center; }
+.catalog-list .service-card-text { -webkit-line-clamp: 2; }
+/* The tag editor in the registration form */
+.tag-editor { min-height: calc(1.5em + 0.75rem + 2px); cursor: text; }
+.tag-editor-input { outline: none; min-width: 8rem; background: transparent; color: inherit; }
+.tag-chip { font-weight: 500; }
+.tag-chip .btn-close { width: 0.5em; height: 0.5em; padding: 0; }

@@ -319,6 +319,45 @@ def _location(service):
             tuple(sorted((str(w.get('method')), str(w.get('endpoint'))) for w in widgets)))
 
 
+MAX_TAGS = 6
+MAX_TAG_LENGTH = 24
+TAG_RE = re.compile(r'^[a-z0-9][a-z0-9 .+-]*$')
+# The FABRIC badge is an admin's mark (Service.fabric_hosted), not a tag anyone can give
+RESERVED_TAGS = {'fabric team', 'fabric-team', 'fabric hosted', 'fabric-hosted', 'hosted by fabric',
+                 'official', 'featured', 'verified'}
+
+
+def _validate_tags(tags):
+    """(tags, error): the owner's tags, lowercased, without repeats."""
+    if tags is None:
+        return [], None
+    if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+        return None, FieldError("Tags are a list of words.", 'tags')
+    clean = []
+    for tag in tags:
+        tag = ' '.join(tag.lower().split())
+        if not tag or tag in clean:
+            continue
+        if len(tag) > MAX_TAG_LENGTH or not TAG_RE.match(tag):
+            return None, FieldError(f'"{tag[:40]}" is not a tag: use at most {MAX_TAG_LENGTH} lowercase '
+                                    'letters, digits, spaces, hyphens, dots or +.', 'tags')
+        if tag in RESERVED_TAGS:
+            return None, FieldError(f'"{tag}" cannot be used as a tag: services run by the FABRIC '
+                                    'team are marked by an admin.', 'tags')
+        clean.append(tag)
+    if len(clean) > MAX_TAGS:
+        return None, FieldError(f"A service can have at most {MAX_TAGS} tags.", 'tags')
+    return clean, None
+
+
+def all_tags():
+    """Every tag of a listed service, for suggestions in the form."""
+    tags = set()
+    for svc in Service.query.filter_by(status='active').all():
+        tags.update(svc.tags)
+    return sorted(tags)
+
+
 def _apply_service_input(service, data):
     """Validate the form and copy it onto `service`. Returns (error, needs_review):
     a new service, a rejected one, and one whose location changed are sent for
@@ -343,6 +382,9 @@ def _apply_service_input(service, data):
     icon_color = data.get('icon_color') or '#3B82F6'
     if not isinstance(icon_color, str) or not COLOR_RE.match(icon_color):
         return FieldError("The icon color must look like #3B82F6."), False
+    tags, error = _validate_tags(data.get('tags'))
+    if error:
+        return error, False
     title = title.strip()
     before = _location(service) if service.id is not None else None
     checked_tokens = service.fabric_auth is True   # as it was reviewed
@@ -386,6 +428,9 @@ def _apply_service_input(service, data):
     service.description = description.strip()
     service.details = details.strip() or None
     service.icon_color = icon_color
+    # Older clients do not send tags: keep the ones the service has
+    if 'tags' in data:
+        service.tags_json = json.dumps(tags) if tags else None
 
     # A retired one stays retired (only an admin restores it; update_service refuses it)
     # Saying that a service reviewed as checking FABRIC tokens no longer does is a
@@ -551,7 +596,7 @@ def register_service_page():
     # updating it.
     if not _owned_service_projects():
         return render_template('not_author.html'), 403
-    return render_template('register_service.html', used_projects=_used_projects())
+    return render_template('register_service.html', used_projects=_used_projects(), known_tags=all_tags())
 
 
 @registration_bp.route('/api/register_service', methods=['POST'])
@@ -664,6 +709,7 @@ def edit_service_page(service_name):
         'description': service.description or '',
         'details': service.details or '',
         'icon_color': service.icon_color or '#3B82F6',
+        'tags': service.tags,
         'auth_mode': service.auth_mode,
         'hosting': service.hosting,
         'fabric_auth': service.fabric_auth,
@@ -677,7 +723,7 @@ def edit_service_page(service_name):
     return render_template('register_service.html',
                            edit_mode=True,
                            service_data=service_data,
-                           used_projects=_used_projects(service))
+                           used_projects=_used_projects(service), known_tags=all_tags())
 
 
 @registration_bp.route('/api/update_service', methods=['POST'])

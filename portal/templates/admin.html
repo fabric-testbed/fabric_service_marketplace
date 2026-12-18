@@ -185,7 +185,8 @@
                 <tbody>
                     {% for svc in services %}
                     <tr>
-                        <td><a href="/available_services/{{ svc.name }}">{{ svc.display_name }}</a></td>
+                        <td><a href="/available_services/{{ svc.name }}">{{ svc.display_name }}</a>
+                            {% if svc.fabric_hosted %}<span class="badge badge-fabric ms-1" title="Run by the FABRIC team">FABRIC</span>{% endif %}</td>
                         <td>{{ svc.owner.username }}</td>
                         <td>
                             <span class="badge bg-secondary me-1">{{ svc.kind_label }}</span>
@@ -229,6 +230,9 @@
                             <button class="btn btn-xs btn-outline-success admin-retire-svc" data-name="{{ svc.name }}"
                                     data-action="restore" title="List it again">Restore</button>
                             {% endif %}
+                            <button class="btn btn-xs btn-outline-secondary admin-fabric-hosted" data-name="{{ svc.name }}"
+                                    data-value="{{ 'false' if svc.fabric_hosted else 'true' }}"
+                                    title="Services run by the FABRIC team get the FABRIC badge and are listed first">{{ 'Unmark FABRIC-hosted' if svc.fabric_hosted else 'Mark FABRIC-hosted' }}</button>
                             <button class="btn btn-xs btn-outline-danger admin-delete-svc"
                                     data-name="{{ svc.name }}">Delete</button>
                         </td>
@@ -435,6 +439,19 @@ document.querySelectorAll('.admin-retire-svc').forEach(btn => {
         if (action === 'retire' && !confirm(`Retire service "${name}"? It will no longer be listed or usable until it is restored.`)) return;
         btn.disabled = true;
         const resp = await fetch(`/admin/services/${encodeURIComponent(name)}/${action}`, {method: 'POST'});
+        if (resp.ok) { window.location.reload(); return; }
+        btn.disabled = false;
+        alert((await resp.json().catch(() => ({}))).error || 'That did not work. Please reload the page.');
+    });
+});
+
+document.querySelectorAll('.admin-fabric-hosted').forEach(btn => {
+    btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        const resp = await fetch(`/admin/services/${encodeURIComponent(btn.dataset.name)}/fabric_hosted`, {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({fabric_hosted: btn.dataset.value === 'true'})
+        });
         if (resp.ok) { window.location.reload(); return; }
         btn.disabled = false;
         alert((await resp.json().catch(() => ({}))).error || 'That did not work. Please reload the page.');
