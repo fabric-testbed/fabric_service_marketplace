@@ -18,8 +18,8 @@
                 <select id="svc-project" class="form-select"></select>
                 <div class="form-text">
                     Its members can use the service; everyone else sees it with "Request access".
-                    Only the service projects you own are listed, and each one can have one service:
-                    {{ 'a project that has one is greyed out.' if edit_mode else 'choose one that already has a service to update it instead.' }}
+                    Only the service projects you own are listed{% if one_service_per_project %}, and each one can have one service:
+                    {{ 'a project that has one is greyed out.' if edit_mode else 'choose one that already has a service to update it instead.' }}{% else %}; a project can have several services.{% endif %}
                     {% if service_project_request_url %}
                     Need another one? <a href="{{ service_project_request_url }}" target="_blank" rel="noopener">Request a service project</a>.
                     <div class="mt-1">{{ project_lead_uuid(current_user) }}</div>
@@ -71,6 +71,15 @@
                         <label class="form-label" for="svc-color">Icon Color</label>
                         <input type="color" id="svc-color" class="form-control form-control-color"
                                value="#3B82F6">
+                    </div>
+                    <div class="col-md-10">
+                        <label class="form-label" for="svc-tag-input">Tags <span class="text-muted small">(optional)</span></label>
+                        <div class="form-control d-flex flex-wrap align-items-center gap-1 tag-editor" id="svc-tags">
+                            <input type="text" id="svc-tag-input" class="border-0 flex-grow-1 tag-editor-input" maxlength="24"
+                                   placeholder="e.g. llm, data, monitoring" autocomplete="off">
+                        </div>
+                        <div class="form-text">Up to 6. Press Enter or comma to add one. People filter the service catalog by them.
+                            <span id="svc-tag-suggestions"></span></div>
                     </div>
                     <div class="col-12">
                         <div class="form-check">
@@ -222,6 +231,8 @@
     // The service projects the user owns: offered by name, saved by ID
     // Service projects that already have a service: {uuid: service name}
     window.USED_PROJECTS = {{ (used_projects or {}) | tojson }};
+    // Tags of listed services, suggested in the form
+    window.KNOWN_TAGS = {{ (known_tags or []) | tojson }};
     window.REVIEW_TICKET_AUTO = {{ 'true' if review_ticket_auto else 'false' }};
     window.MY_SERVICE_PROJECTS = {{ (current_user.service_projects if current_user else []) | default([], true) | selectattr('owner') | list | tojson }};
 </script>

@@ -6,7 +6,7 @@
     <h2 class="mb-0">My Services</h2>
     {% if service_project_request_url %}
     <a class="btn btn-outline-primary btn-sm" id="request-service-project-btn" href="{{ service_project_request_url }}" target="_blank" rel="noopener"
-       title="Each service project has one service: request another to register another service">Request another service project &#8599;</a>
+       title="{{ 'Each service project has one service: request another to register another service' if one_service_per_project else 'Request another service project, for services used by other people' }}">Request another service project &#8599;</a>
     {% endif %}
 </div>
 {% if service_project_request_url %}<p class="text-end mt-n3 mb-4">{{ project_lead_uuid(current_user) }}</p>{% endif %}

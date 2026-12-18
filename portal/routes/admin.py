@@ -174,6 +174,20 @@ def change_link_url(service_name):
     return jsonify({"ok": True})
 
 
+@admin_bp.route('/admin/services/<service_name>/fabric_hosted', methods=['POST'])
+@admin_required
+def set_fabric_hosted(service_name):
+    """Mark a service as run by the FABRIC team (or take the mark away): it gets the
+    FABRIC badge in the catalog and is listed first. Only admins can set it."""
+    service = Service.query.filter_by(name=service_name).first_or_404()
+    value = (request.get_json(silent=True) or {}).get('fabric_hosted')
+    if not isinstance(value, bool):
+        return jsonify({"error": "Say whether the FABRIC team runs it (true or false)."}), 400
+    service.fabric_hosted = value
+    db.session.commit()
+    return jsonify({"ok": True, "fabric_hosted": value})
+
+
 @admin_bp.route('/admin/services/<service_name>/retire', methods=['POST'])
 @admin_required
 def retire_service(service_name):

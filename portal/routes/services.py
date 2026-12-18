@@ -76,8 +76,14 @@ def available_services():
     services = Service.query.filter_by(status='active').order_by(Service.created_at.desc()).all()
     usable = {svc.id for svc in services
               if _open_to_everyone(svc) or can_use_service(user, _allowed_projects(svc))}
-    services.sort(key=lambda svc: svc.id not in usable)   # stable: newest first within each group
+    # Recommended order: those the user can use, FABRIC's own first; newest first within each
+    services.sort(key=lambda svc: (svc.id not in usable, not svc.fabric_hosted))
+    tag_counts = {}
+    for svc in services:
+        for tag in svc.tags:
+            tag_counts[tag] = tag_counts.get(tag, 0) + 1
     return render_template('available_services.html', services=services, usable=usable,
+                           tags=sorted(tag_counts.items(), key=lambda t: (-t[1], t[0])),
                            service_projects=user.get('service_projects', []) if user else [],
                            active=health.statuses(current_app._get_current_object(), services))
 

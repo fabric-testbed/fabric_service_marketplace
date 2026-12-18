@@ -487,6 +487,7 @@ function loadServiceData(data) {
     document.getElementById('svc-details').value = data.details || '';
     document.getElementById('svc-allow-email').checked = !!data.allow_owner_email;
     document.getElementById('svc-color').value = data.icon_color;
+    setTags(data.tags || []);
     document.getElementById('svc-link-url').value = data.link_url || '';
 
     renderProjectChoices(data.access_project_ids);
@@ -521,6 +522,82 @@ function loadServiceData(data) {
     document.getElementById(checks ? 'fabric-auth-yes' : 'fabric-auth-no').checked = true;
     applyMode();
 }
+
+// Tags: chips in #svc-tags, typed into #svc-tag-input (Enter or comma adds one)
+const MAX_TAGS = 6;
+let serviceTags = [];
+
+function currentTags() {
+    addTag(document.getElementById('svc-tag-input').value);   // one typed but not added yet
+    return serviceTags.slice();
+}
+
+function normalTag(text) {
+    return (text || '').toLowerCase().trim().replace(/\s+/g, ' ').slice(0, 24);
+}
+
+function renderTags() {
+    const box = document.getElementById('svc-tags');
+    const input = document.getElementById('svc-tag-input');
+    box.querySelectorAll('.tag-chip').forEach(chip => chip.remove());
+    for (const tag of serviceTags) {
+        const chip = document.createElement('span');
+        chip.className = 'badge rounded-pill text-bg-light border tag-chip';
+        chip.textContent = tag + ' ';
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'btn-close btn-close-sm ms-1 align-middle';
+        remove.setAttribute('aria-label', `Remove tag ${tag}`);
+        remove.addEventListener('click', () => { serviceTags = serviceTags.filter(t => t !== tag); renderTags(); });
+        chip.appendChild(remove);
+        box.insertBefore(chip, input);
+    }
+    input.disabled = serviceTags.length >= MAX_TAGS;
+    // Suggest tags other services use, so the catalog's filters stay few
+    const hints = document.getElementById('svc-tag-suggestions');
+    hints.textContent = '';
+    const typed = normalTag(input.value);
+    const offer = (window.KNOWN_TAGS || []).filter(t => !serviceTags.includes(t) && (!typed || t.includes(typed))).slice(0, 8);
+    if (!offer.length || input.disabled) return;
+    hints.append('Used by other services: ');
+    for (const tag of offer) {
+        const link = document.createElement('a');
+        link.href = '#';
+        link.className = 'me-2';
+        link.textContent = tag;
+        link.addEventListener('click', e => { e.preventDefault(); addTag(tag); });
+        hints.appendChild(link);
+    }
+}
+
+function addTag(text) {
+    const input = document.getElementById('svc-tag-input');
+    const tag = normalTag(text);
+    if (tag && !serviceTags.includes(tag) && serviceTags.length < MAX_TAGS) serviceTags.push(tag);
+    input.value = '';
+    renderTags();
+}
+
+function setTags(tags) {
+    serviceTags = [];
+    tags.forEach(t => { const tag = normalTag(t); if (tag && !serviceTags.includes(tag)) serviceTags.push(tag); });
+    renderTags();
+}
+
+(function () {
+    const input = document.getElementById('svc-tag-input');
+    if (!input) return;
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(input.value); }
+        else if (e.key === 'Backspace' && !input.value && serviceTags.length) { serviceTags.pop(); renderTags(); }
+    });
+    input.addEventListener('input', () => {
+        if (input.value.includes(',')) input.value.split(',').forEach(addTag);
+        else renderTags();
+    });
+    document.getElementById('svc-tags').addEventListener('click', () => input.focus());
+    renderTags();
+})();
 
 // ── Initialize ──
 
@@ -652,7 +729,7 @@ function fieldFor(field) {
     if (!field) return null;
     const byName = {
         service_name: '#svc-name', project: '#svc-project', title: '#svc-title',
-        description: '#svc-desc', details: '#svc-details', link_url: '#svc-link-url',
+        description: '#svc-desc', details: '#svc-details', link_url: '#svc-link-url', tags: '#svc-tag-input',
         endpoint: '.widget-endpoint', label: '.widget-label', nodes: '#add-node-btn'
     };
     if (byName[field]) return document.querySelector(byName[field]);
@@ -746,7 +823,7 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     const payload = {
         service_name: serviceName, title, description, details, nodes,
         allow_owner_email: document.getElementById('svc-allow-email').checked,
-        access_project_ids: accessProjects, icon_color: iconColor,
+        access_project_ids: accessProjects, icon_color: iconColor, tags: currentTags(),
         widgets: collectedWidgets, hosting, fabric_auth: checksFabricTokens(),
         auth_mode: authMode, link_url: linkUrl
     };
@@ -795,3 +872,4 @@ document.getElementById('register-btn').addEventListener('click', async () => {
         btn.textContent = submitLabel();
     }
 });
+

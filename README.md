@@ -72,13 +72,17 @@ URL, TLS cert, IP allowlist and secret in one call.
 ## Registering a FABRIC service
 
 1. **Service project.** Every service belongs to one FABRIC service project, and
-   only an owner (or lead, or creator) of that project can register it. Each
-   service project has one service (`PORTAL_ONE_SERVICE_PER_PROJECT`). Authors
+   only an owner (or lead, or creator) of that project can register it. A
+   service project may have several services (set
+   `PORTAL_ONE_SERVICE_PER_PROJECT=true` to allow only one). Authors
    who own none request one on the FABRIC help desk (*Service Project Request*,
    request type 135; the portal shows their FABRIC UUID to copy into it), then
-   refresh their projects once a FABRIC admin has created it. A project that
-   already has a service is listed for updating that service instead.
-2. **Service details:** its name and description.
+   refresh their projects once a FABRIC admin has created it. With one service
+   per project, a project that already has a service is listed for updating
+   that service instead.
+2. **Service details:** its name, description and up to 6 **tags**, which people
+   filter the catalog by. Services run by the FABRIC team are marked by an admin
+   and carry a **FABRIC** badge.
 3. **Where does it run?** On FABRIC nodes over FABnet (FABnetv6 or FABNetv4),
    or at a public address (public IP or DNS name). And: **does it authenticate
    users with their FABRIC token?** If not, the portal gives the owner the code

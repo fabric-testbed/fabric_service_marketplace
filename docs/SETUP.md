@@ -234,9 +234,11 @@ curl -s -o /dev/null -w '%{http_code}\n' https://cm.fabric-testbed.net/credmgr/v
 Every service belongs to one FABRIC **service project** that the author owns.
 Every owner of that project can edit or delete the service, and sees it under
 My Services, whoever registered it.
-Register lists all of them, in two groups: *New service* (projects without a
-service) and *Already has a service: update it*; choosing one of the latter
-replaces the form with a link to that service's edit page. Authors who own none
+Register lists all of them; a project may have several services. With
+`PORTAL_ONE_SERVICE_PER_PROJECT=true` they come in two groups: *New service*
+(projects without a service) and *Already has a service: update it*; choosing
+one of the latter replaces the form with a link to that service's edit page.
+Authors who own none
 get no form: Register shows only a **Request a service project** button, which
 opens the FABRIC help desk's *Service Project Request* form
 (`PORTAL_SERVICE_PROJECT_REQUEST_URL`, request type 135): the project's name and
@@ -522,9 +524,9 @@ then `sudo bash restart.sh`.
   issues service tokens for those only. Every service belongs to exactly one
   service project.
 - Only an **owner, lead or creator** of a service project can register a
-  service under it, and each service project has **one service**
-  (`PORTAL_ONE_SERVICE_PER_PROJECT`, default true; services that already
-  shared a project keep it). Users who own none see "You do not own any service project"
+  service under it. A service project may have **several services**; set
+  `PORTAL_ONE_SERVICE_PER_PROJECT=true` to allow only one per project
+  (services that already shared a project keep it). Users who own none see "You do not own any service project"
   with a button to request one. Ownership is read from FABRIC at sign-in, so someone newly made an
   owner logs out and signs in again.
 - A service is listed only after an admin approves its security review.
