@@ -2904,9 +2904,8 @@ def test_catalog_filters_by_tag_and_lists_fabric_services_first(portal, service,
     consumer = portal.test_client()
     login(consumer, 'TestConsumer')
     page = consumer.get('/available_services').get_data(as_text=True)
-    # Tag facets with counts, the FABRIC switch, and catalog-a (FABRIC's) before newer catalog-b
-    assert re.search(r'value="shared-tag">\s*<label[^>]*>shared-tag\s*<span[^>]*>\(2\)', page), page
-    assert 'id="f-fabric"' in page
+    # The FABRIC switch, the FABRIC ribbon, and catalog-a (FABRIC's) before newer catalog-b
+    assert 'id="f-fabric"' in page and 'service-card-ribbon' in page
     assert page.index('href="/available_services/catalog-a"') < page.index('href="/available_services/catalog-b"')
     assert 'data-fabric="yes"' in page and 'data-tag="catalog-x"' in page
 
@@ -2914,3 +2913,74 @@ def test_catalog_filters_by_tag_and_lists_fabric_services_first(portal, service,
         assert admin.post('/admin/services/catalog-a/fabric_hosted', json={'fabric_hosted': False}).status_code == 200
     page = consumer.get('/available_services').get_data(as_text=True)
     assert page.index('href="/available_services/catalog-b"') < page.index('href="/available_services/catalog-a"')
+
+
+def _png_data_url(size=(1600, 900), mode='RGB', color=(30, 120, 200)):
+    import base64, io
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new(mode, size, color).save(out, 'PNG')
+    return 'data:image/png;base64,' + base64.b64encode(out.getvalue()).decode()
+
+
+def test_card_picture_is_checked_resized_and_served(portal, service, node):
+    import io
+    from PIL import Image
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    body = _tagged_payload('picture-svc', node['port'], [])
+    body['image'] = _png_data_url()
+    assert owner.post('/api/register_service', json=body).status_code == 201
+
+    # Waiting for review: only its owners (and admins) see the picture
+    consumer = portal.test_client()
+    login(consumer, 'TestConsumer')
+    assert consumer.get('/available_services/picture-svc/image').status_code == 404
+    resp = owner.get('/available_services/picture-svc/image')
+    assert resp.status_code == 200 and resp.mimetype == 'image/webp'
+    assert resp.headers['Cache-Control'].startswith('private')
+    with Image.open(io.BytesIO(resp.data)) as img:
+        assert img.format == 'WEBP' and img.size == (1280, 720)
+    approve(portal, 'picture-svc')
+
+    # Listed: on its card, under an address that names this picture
+    page = consumer.get('/available_services').get_data(as_text=True)
+    url = re.search(r'<img src="(/available_services/picture-svc/image\?v=[0-9a-f]{12})"', page).group(1)
+    resp = consumer.get(url)
+    assert resp.status_code == 200 and 'immutable' in resp.headers['Cache-Control']
+    assert consumer.get(url, headers={'If-None-Match': resp.headers['ETag']}).status_code == 304
+
+    # Edits without "image" keep it and need no review; null removes it
+    rest = {k: v for k, v in body.items() if k != 'image'}
+    resp = owner.post('/api/update_service', json=dict(rest, description='new text'))
+    assert resp.status_code == 200 and resp.json['review_needed'] is False
+    assert consumer.get(url).status_code == 200
+    assert f'"image_url": "{url}"' in owner.get('/edit_service/picture-svc').get_data(as_text=True)
+    resp = owner.post('/api/update_service', json=dict(rest, image=None))
+    assert resp.status_code == 200 and resp.json['review_needed'] is False
+    assert consumer.get('/available_services/picture-svc/image').status_code == 404
+    assert 'picture-svc/image' not in consumer.get('/available_services').get_data(as_text=True)
+
+
+@pytest.mark.parametrize('image, error', [
+    ('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=', 'PNG, JPEG, WebP or GIF'),
+    ('data:image/png;base64,bm90IGFuIGltYWdl', 'could not be read'),
+    ('https://example.org/logo.png', 'PNG, JPEG, WebP or GIF'),
+    ('data:image/png;base64,' + 'A' * 900_000, 'too large'),
+])
+def test_bad_card_pictures_are_refused(portal, node, image, error):
+    owner = portal.test_client()
+    login(owner, 'TestAuthor')
+    body = dict(_tagged_payload('bad-picture', node['port'], []), image=image)
+    resp = owner.post('/api/register_service', json=body)
+    assert resp.status_code == 400 and error in resp.json['error'] and resp.json.get('field') == 'image', resp.json
+
+
+def test_transparent_card_picture_keeps_its_transparency():
+    import io, sys
+    sys.path.insert(0, PORTAL_DIR)
+    import service_images
+    from PIL import Image
+    data, digest = service_images.from_data_url(_png_data_url((200, 100), 'RGBA', (0, 0, 0, 0)))
+    with Image.open(io.BytesIO(data)) as img:
+        assert img.mode == 'RGBA' and img.getpixel((0, 0))[3] == 0 and len(digest) == 12

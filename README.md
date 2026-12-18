@@ -80,7 +80,8 @@ URL, TLS cert, IP allowlist and secret in one call.
    refresh their projects once a FABRIC admin has created it. With one service
    per project, a project that already has a service is listed for updating
    that service instead.
-2. **Service details:** its name, description and up to 6 **tags**, which people
+2. **Service details:** its name, description, an optional **card picture**
+   (shown on top of its card in the catalog) and up to 6 **tags**, which people
    filter the catalog by. Services run by the FABRIC team are marked by an admin
    and carry a **FABRIC** badge.
 3. **Where does it run?** On FABRIC nodes over FABnet (FABnetv6 or FABNetv4),

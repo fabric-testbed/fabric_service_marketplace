@@ -9,6 +9,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from flask import Blueprint, request, jsonify, session, redirect, render_template, current_app, url_for, abort
 
 import jira_client
+import service_images
 from access import author_page, author_api, manages_service
 from sqlalchemy.exc import IntegrityError
 
@@ -385,6 +386,13 @@ def _apply_service_input(service, data):
     tags, error = _validate_tags(data.get('tags'))
     if error:
         return error, False
+    # The card's picture: a data: URL to set it, null to remove it, left out to keep it
+    image = image_hash = None
+    if data.get('image'):
+        try:
+            image, image_hash = service_images.from_data_url(data['image'])
+        except service_images.ImageError as e:
+            return FieldError(str(e), 'image'), False
     title = title.strip()
     before = _location(service) if service.id is not None else None
     checked_tokens = service.fabric_auth is True   # as it was reviewed
@@ -431,6 +439,9 @@ def _apply_service_input(service, data):
     # Older clients do not send tags: keep the ones the service has
     if 'tags' in data:
         service.tags_json = json.dumps(tags) if tags else None
+    # Like the tags, the picture is not part of what is reviewed
+    if 'image' in data:
+        service.image, service.image_hash = image, image_hash
 
     # A retired one stays retired (only an admin restores it; update_service refuses it)
     # Saying that a service reviewed as checking FABRIC tokens no longer does is a
@@ -710,6 +721,7 @@ def edit_service_page(service_name):
         'details': service.details or '',
         'icon_color': service.icon_color or '#3B82F6',
         'tags': service.tags,
+        'image_url': service.image_url,
         'auth_mode': service.auth_mode,
         'hosting': service.hosting,
         'fabric_auth': service.fabric_auth,

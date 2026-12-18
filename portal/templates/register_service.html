@@ -67,6 +67,21 @@
                                   placeholder="What the service does, how to use it, limits, who to contact"></textarea>
                         <div class="form-text">Shown on the service's page, as plain text with your line breaks.</div>
                     </div>
+                    <div class="col-12">
+                        <label class="form-label" for="svc-image-input">Card picture <span class="text-muted small">(optional)</span></label>
+                        <div class="d-flex flex-wrap align-items-start gap-3">
+                            <div class="service-image-preview" id="svc-image-preview" aria-hidden="true">
+                                <img id="svc-image-img" alt="" class="d-none">
+                                <span id="svc-image-empty" class="small text-muted">No picture: the card shows its initial on the icon color</span>
+                            </div>
+                            <div>
+                                <input type="file" id="svc-image-input" class="form-control form-control-sm" accept="image/png,image/jpeg,image/webp,image/gif">
+                                <button type="button" class="btn btn-link btn-sm px-0 d-none" id="svc-image-remove">Remove picture</button>
+                                <div class="form-text">Shown at the top of the service's card in the catalog, cropped to a wide
+                                    16:9 frame. PNG, JPEG, WebP or GIF; it is made smaller (at most 1280 x 720) before saving.</div>
+                            </div>
+                        </div>
+                    </div>
                     <div class="col-md-2">
                         <label class="form-label" for="svc-color">Icon Color</label>
                         <input type="color" id="svc-color" class="form-control form-control-color"
