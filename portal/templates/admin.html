@@ -186,7 +186,7 @@
                     {% for svc in services %}
                     <tr>
                         <td><a href="/available_services/{{ svc.name }}">{{ svc.display_name }}</a>
-                            {% if svc.fabric_hosted %}<span class="badge badge-fabric ms-1" title="Run by the FABRIC team">FABRIC</span>{% endif %}</td>
+                            {% if svc.fabric_hosted %}{% with extra='ms-1' %}{% include '_fabric_badge.html' %}{% endwith %}{% endif %}</td>
                         <td>{{ svc.owner.username }}</td>
                         <td>
                             <span class="badge bg-secondary me-1">{{ svc.kind_label }}</span>
