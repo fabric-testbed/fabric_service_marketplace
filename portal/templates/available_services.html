@@ -79,7 +79,7 @@
                 </div>
             </div>
             {% endif %}
-            {% if svc.fabric_hosted %}<span class="badge badge-fabric service-card-ribbon" title="Run by the FABRIC team">FABRIC</span>{% endif %}
+            {% if svc.fabric_hosted %}{% with extra='service-card-ribbon' %}{% include '_fabric_badge.html' %}{% endwith %}{% endif %}
             <div class="card-body pb-2">
                 <h5 class="card-title mb-1">
                     <a href="/available_services/{{ svc.name }}" class="stretched-link text-reset text-decoration-none">{{ svc.display_name }}</a>
