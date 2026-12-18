@@ -1,7 +1,7 @@
 import json
 from urllib.parse import quote
 
-from flask import Blueprint, request, session, render_template, current_app, abort
+from flask import Blueprint, Response, request, session, render_template, current_app, abort
 
 import health
 
@@ -86,6 +86,26 @@ def available_services():
                            tags=sorted(tag_counts.items(), key=lambda t: (-t[1], t[0])),
                            service_projects=user.get('service_projects', []) if user else [],
                            active=health.statuses(current_app._get_current_object(), services))
+
+
+@services_bp.route('/available_services/<service_name>/image')
+def service_image(service_name):
+    """The picture on the service's card, for whoever may see the service."""
+    service = Service.query.filter_by(name=service_name).first_or_404()
+    if service.status != 'active':
+        user = current_user()
+        if not user or not (manages_service(user, service) or _is_admin(user)):
+            abort(404)
+    if not service.image_hash or not service.image:
+        abort(404)
+    resp = Response(service.image, mimetype='image/webp')
+    resp.set_etag(service.image_hash)
+    # Its address names the picture (?v=<hash>): a new one gets a new address
+    # (a service that is not listed yet: only in its owner's or admin's browser)
+    scope = 'public' if service.status == 'active' else 'private'
+    resp.headers['Cache-Control'] = (f'{scope}, max-age=31536000, immutable'
+                                     if request.args.get('v') == service.image_hash else f'{scope}, no-cache')
+    return resp.make_conditional(request)
 
 
 @services_bp.route('/available_services/<service_name>')

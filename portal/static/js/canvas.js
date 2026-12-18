@@ -488,6 +488,7 @@ function loadServiceData(data) {
     document.getElementById('svc-allow-email').checked = !!data.allow_owner_email;
     document.getElementById('svc-color').value = data.icon_color;
     setTags(data.tags || []);
+    showImage(data.image_url || null);
     document.getElementById('svc-link-url').value = data.link_url || '';
 
     renderProjectChoices(data.access_project_ids);
@@ -597,6 +598,97 @@ function setTags(tags) {
     });
     document.getElementById('svc-tags').addEventListener('click', () => input.focus());
     renderTags();
+})();
+
+// The card picture. The browser makes it at most 1280 x 720 and sends it as a data:
+// URL with the form (the portal checks it and saves its own copy).
+let imageChange;   // undefined: unchanged; null: removed; string: the new picture
+let imageBusy = false;   // a chosen picture is still being made smaller
+
+function showImage(src) {
+    const img = document.getElementById('svc-image-img');
+    if (!img) return;
+    img.classList.toggle('d-none', !src);
+    if (src) img.src = src; else img.removeAttribute('src');
+    document.getElementById('svc-image-empty').classList.toggle('d-none', !!src);
+    document.getElementById('svc-image-remove').classList.toggle('d-none', !src);
+}
+
+// The portal takes a picture of at most 900 000 characters as a data: URL; aim lower,
+// leaving room for the rest of the form
+const MAX_IMAGE_CHARS = 700000;
+
+function loadPicture(file) {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('unreadable')); };
+        img.src = url;
+    });
+}
+
+function encodePicture(img, scale, quality) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    // Browsers that cannot write WebP give PNG instead: use JPEG then
+    const webp = canvas.toDataURL('image/webp', quality);
+    return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', quality);
+}
+
+async function shrinkImage(file) {
+    const img = await loadPicture(file);
+    if (!img.naturalWidth || !img.naturalHeight) throw new Error('unreadable');
+    // At most 1280 x 720; then lower quality, then smaller, until it is small enough
+    let scale = Math.min(1, 1280 / img.naturalWidth, 720 / img.naturalHeight);
+    for (let step = 0; step < 8; step++) {
+        for (const quality of [0.85, 0.7, 0.55]) {
+            const data = encodePicture(img, scale, quality);
+            if (data.length <= MAX_IMAGE_CHARS) return data;
+        }
+        scale *= 0.75;
+    }
+    throw new Error('too large');
+}
+
+(function () {
+    const input = document.getElementById('svc-image-input');
+    if (!input) return;
+    // What is shown is always what will be sent: only the latest choice counts, and a
+    // file that cannot be used leaves the picture as it was
+    let shown = window.SERVICE_DATA ? window.SERVICE_DATA.image_url || null : null;
+    let pick = 0;
+    input.addEventListener('change', async () => {
+        const file = input.files[0];
+        const mine = ++pick;
+        if (!file) return;
+        imageBusy = true;
+        try {
+            const data = await shrinkImage(file);
+            if (mine !== pick) return;
+            imageChange = shown = data;
+            showImage(data);
+        } catch (e) {
+            if (mine !== pick) return;
+            input.value = '';
+            showImage(shown);
+            fieldError(input, e.message === 'too large'
+                ? 'That picture is too detailed to make small enough. Please choose another.'
+                : 'That file could not be read as a picture.');
+        } finally {
+            if (mine === pick) imageBusy = false;
+        }
+    });
+    document.getElementById('svc-image-remove').addEventListener('click', () => {
+        pick++;
+        imageBusy = false;
+        shown = null;
+        imageChange = null;
+        input.value = '';
+        showImage(null);
+    });
 })();
 
 // ── Initialize ──
@@ -729,7 +821,7 @@ function fieldFor(field) {
     if (!field) return null;
     const byName = {
         service_name: '#svc-name', project: '#svc-project', title: '#svc-title',
-        description: '#svc-desc', details: '#svc-details', link_url: '#svc-link-url', tags: '#svc-tag-input',
+        description: '#svc-desc', details: '#svc-details', link_url: '#svc-link-url', tags: '#svc-tag-input', image: '#svc-image-input',
         endpoint: '.widget-endpoint', label: '.widget-label', nodes: '#add-node-btn'
     };
     if (byName[field]) return document.querySelector(byName[field]);
@@ -820,6 +912,10 @@ document.getElementById('register-btn').addEventListener('click', async () => {
 
     const isEdit = window.EDIT_MODE;
     const btn = document.getElementById('register-btn');
+    if (imageBusy) {
+        showError('The card picture is still being prepared. Please try again in a moment.');
+        return;
+    }
     const payload = {
         service_name: serviceName, title, description, details, nodes,
         allow_owner_email: document.getElementById('svc-allow-email').checked,
@@ -827,6 +923,8 @@ document.getElementById('register-btn').addEventListener('click', async () => {
         widgets: collectedWidgets, hosting, fabric_auth: checksFabricTokens(),
         auth_mode: authMode, link_url: linkUrl
     };
+    // The card picture: sent only when it was changed (null removes it)
+    if (imageChange !== undefined) payload.image = imageChange;
     const send = () => fetch(isEdit ? '/api/update_service' : '/api/register_service', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -839,16 +937,25 @@ document.getElementById('register-btn').addEventListener('click', async () => {
     btn.disabled = true;
     btn.textContent = isEdit ? 'Updating...' : 'Submitting...';
 
+    // An answer that is not the portal's JSON (the request was too large for the web
+    // server, or a proxy failed) still gets a useful message
+    const answer = async resp => {
+        try { return await resp.json(); } catch (e) {
+            return {error: resp.status === 413
+                ? 'The form is too large to send: choose a smaller card picture.'
+                : `The portal answered with an error (${resp.status}). Please try again.`};
+        }
+    };
     try {
         let resp = await send();
-        let data = await resp.json();
+        let data = await answer(resp);
         if (resp.status === 409 && data.confirm_review) {
             // Nothing was saved: the change takes a listed service off the list until it
             // is approved again, so its owner decides
             if (!confirm(`${data.error}\n\nSave the change and send the service for review again?`)) return;
             payload.confirm_review = true;
             resp = await send();
-            data = await resp.json();
+            data = await answer(resp);
         }
         if (resp.ok) {
             formDirty = false;

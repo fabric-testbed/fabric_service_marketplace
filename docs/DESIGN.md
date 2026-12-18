@@ -162,8 +162,9 @@ For the service's owners and admins (404 for everyone else: it shows the nodes a
 ### 4.6 Available Services Gallery (`/available_services`)
 Grid of service cards with icon, name, description, owner, status, and a "Public" badge for public services. Click → service page. Every active service is listed, for everyone; services waiting for security review or rejected are not. A service the user cannot use (they are not a member of its service project) has its icon greyed and a **Request access** badge, or **Log in to use** for visitors, and is listed after the usable ones; its service page then links to the project's page on the FABRIC portal (`FABRIC_PORTAL_URL/projects/<uuid>`), where the user can ask to join. Logged-in users see their service projects above the grid.
 
-Laid out as an explore page: a filter sidebar and the cards beside it. Filters (each with its count): **Hosted by FABRIC**, **Services I can use** (logged-in users), **Where it runs** (FABRIC nodes / Public address) and **Tags** (any of the ticked tags; the first 12, then *Show all*). Above the cards: a search box (name, description, details, owner, tags), sort (*Recommended*: usable first, FABRIC-hosted first within that, then newest; *Newest*; *Name A–Z*) and a grid/list toggle. Clicking a tag on a card filters by it. The choices are kept in the address (`?q=&tag=&hosting=&fabric=1&usable=1&sort=&view=list`), so a filtered view can be shared. Filtering happens in the browser.
+Cards like an app store's: the service's picture on top (16:9, cropped), then its name, description, tags and owner; a service without a picture shows its initial on its icon color. FABRIC-hosted services carry a FABRIC badge on the picture's corner. Above the cards, one row: a search box (name, description, details, owner, tags), *Hosted by FABRIC*, *Only services I can use* (logged-in users) and sort (*Recommended*: usable first, FABRIC-hosted first within that, then newest; *Newest*; *Name A–Z*). Clicking a tag on a card filters by it; the tags filtered by are shown under the search box, each removable. The choices are kept in the address (`?q=&tag=&fabric=1&usable=1&sort=`), so a filtered view can be shared. Filtering happens in the browser.
 
+- **Card picture** (`services.image`, `services.image_hash`): picked by the owner in the form. The browser makes it at most 1280 x 720 and sends it with the form as a `data:` URL (`image`: set; `null`: remove; left out: keep). The portal (`service_images.py`, Pillow) accepts PNG, JPEG, WebP or GIF, re-encodes it as WebP and stores it in the database; served at `/available_services/<name>/image?v=<hash>` to whoever may see the service (cached for good: a new picture gets a new hash). Changing it does not send the service for review again.
 - **Tags** (`services.tags_json`): set by the owner in the form, up to 6, lowercased, at most 24 characters each; the form suggests tags other listed services use. Changing them does not send the service for review again.
 - **Hosted by FABRIC** (`services.fabric_hosted`): an admin's mark (*Mark FABRIC-hosted* in the admin services table, `POST /admin/services/<name>/fabric_hosted`), shown as a FABRIC badge. It is not a tag, so owners cannot give it to their own services; tags such as *official* or *fabric-hosted* are refused.
 
@@ -226,6 +227,8 @@ CREATE TABLE services (
     icon_color              TEXT DEFAULT '#3B82F6',
     tags_json               TEXT,                   -- JSON array of the owner's tags
     fabric_hosted           BOOLEAN NOT NULL DEFAULT 0,  -- run by the FABRIC team (set by admins)
+    image                   BLOB,                   -- card picture (WebP, made by the portal)
+    image_hash              TEXT,                   -- in the picture's address, so browsers can keep it
     canvas_json             TEXT NOT NULL,  -- JSON array of widget configs
     status                  TEXT NOT NULL DEFAULT 'active',  -- 'active' | 'pending' (security review) | 'rejected' | 'requested' (legacy web requests) | 'retired' (by an admin)
     created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -534,7 +537,8 @@ Widget endpoints are validated at registration: they must be plain paths startin
 | `GET /register_service/success/<name>` | Owners or admin | Success page: review text + template |
 | `GET /my_services` | Author | The services the user registered or whose project they own |
 | `DELETE /api/services/<name>` | Owners or admin | Delete service (a retired one: admins only) |
-| `GET /available_services` | None | Catalog: filters, sort, grid/list (usable services first, FABRIC-hosted first among them; the others are marked Request access) |
+| `GET /available_services` | None | Catalog: picture cards, search, filters, sort (usable services first, FABRIC-hosted first among them; the others are marked Request access) |
+| `GET /available_services/<name>/image` | None (same as its page) | The service's card picture (WebP) |
 | `POST /admin/services/<name>/fabric_hosted` | Admin | Mark or unmark a service as hosted by FABRIC (`{"fabric_hosted": true}`) |
 | `GET /available_services/<name>` | None (token gate) | Service page (404 for a service that is not listed, except for its owners and admins) |
 | `GET/POST /available_services/<name>/proxy/<widget_id>` | Service session | Proxy to backend |

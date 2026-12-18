@@ -930,7 +930,7 @@ pre, pre code, pre code.small, pre.small {
 }
 /* A service the user cannot use yet: only its picture is greyed, so its name and
    description stay easy to read; the "Request access" badge says what to do */
-.service-card-locked .card-img-top {
+.service-card-locked div.card-img-top {
     background-color: var(--fp-border-soft) !important;
 }
 .service-card-locked .service-icon {
@@ -1066,41 +1066,30 @@ pre, pre code, pre code.small, pre.small {
     }
 }
 
-/* ── Service catalog: filters, tags, FABRIC badge, list layout ── */
-.catalog-filters {
-    position: sticky;
-    top: 1rem;
-    background: var(--fp-surface);
-    border: 1px solid var(--fp-border);
-    border-radius: 0.5rem;
-    padding: 1rem;
+/* ── Service catalog cards: a picture, then name and description ── */
+.service-card { position: relative; overflow: hidden; }
+.service-card-image {
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    height: auto;
+    object-fit: cover;
+    border-bottom: 1px solid var(--fp-border-soft);
 }
-.catalog-filters .filter-group + .filter-group {
-    border-top: 1px solid var(--fp-border-soft);
-    margin-top: 0.75rem;
-    padding-top: 0.75rem;
-}
-.catalog-filters .filter-title {
-    font-size: 0.75rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--fp-muted);
-    margin-bottom: 0.35rem;
-}
-.catalog-filters .form-check-label { overflow-wrap: anywhere; }
-@media (max-width: 991.98px) {
-    .catalog-filters { position: static; }
-}
-/* Run by the FABRIC team (an admin's mark) */
+.service-icon { width: 60px; height: 60px; flex: none; }
+.service-card-locked img.service-card-image { filter: grayscale(0.6); opacity: 0.8; }
+/* Run by the FABRIC team (an admin's mark): on the picture's corner */
 .badge-fabric {
     background-color: var(--fp-navy);
     color: #fff;
     border: 1px solid var(--fp-sky);
 }
-.service-card-fabric { border-top: 3px solid var(--fp-sky); }
-.service-card-banner { height: 120px; }
-.service-icon { width: 60px; height: 60px; flex: none; }
+.service-card-ribbon {
+    position: absolute;
+    top: 0.6rem;
+    left: 0.6rem;
+    z-index: 2;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
 /* Tags on a card sit above the card's link, so they can be clicked to filter */
 .service-tags { position: relative; z-index: 2; }
 .tag-pill {
@@ -1110,18 +1099,21 @@ pre, pre code, pre code.small, pre.small {
     font-weight: 500;
     cursor: pointer;
 }
-.tag-pill:hover, .tag-pill:focus-visible { border-color: var(--fp-blue); }
-/* List layout: one row per service, the picture on the left */
-.catalog-list .service-col { width: 100%; }
-.catalog-list .service-card { flex-direction: row; flex-wrap: wrap; }
-.catalog-list .service-card-banner {
-    width: 96px; height: auto; min-height: 96px;
-    border-radius: var(--bs-card-inner-border-radius) 0 0 var(--bs-card-inner-border-radius);
+.tag-pill:hover, .tag-pill:focus-visible, .tag-pill-active { border-color: var(--fp-blue); }
+/* The card picture in the registration form, cropped as on the card */
+.service-image-preview {
+    width: 240px;
+    aspect-ratio: 16 / 9;
+    border: 1px dashed var(--fp-field-border);
+    border-radius: 0.375rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 0.25rem;
+    overflow: hidden;
 }
-.catalog-list .service-icon { width: 44px; height: 44px; }
-.catalog-list .card-body { flex: 1 1 260px; }
-.catalog-list .card-footer { flex: 0 0 auto; border-top: 0; align-self: center; }
-.catalog-list .service-card-text { -webkit-line-clamp: 2; }
+.service-image-preview img { width: 100%; height: 100%; object-fit: cover; border-radius: 0.25rem; }
 /* The tag editor in the registration form */
 .tag-editor { min-height: calc(1.5em + 0.75rem + 2px); cursor: text; }
 .tag-editor-input { outline: none; min-width: 8rem; background: transparent; color: inherit; }

@@ -47,6 +47,8 @@ def _upgrade_tables(conn):
         'fabric_auth': 'BOOLEAN',
         'tags_json': 'TEXT',
         'fabric_hosted': 'BOOLEAN NOT NULL DEFAULT 0',
+        'image': 'BLOB',
+        'image_hash': 'VARCHAR',
     }
     user_columns = {c['name'] for c in db.inspect(conn).get_columns('users')}
     for name, ddl in new_columns.items():

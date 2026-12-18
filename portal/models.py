@@ -79,6 +79,10 @@ class Service(db.Model):
     # Run by the FABRIC team: marked by an admin only, shown with a FABRIC badge and
     # listed first. Not a tag, so owners cannot give it to their own services.
     fabric_hosted = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    # The picture on its card (WebP made by service_images; loaded only when served)
+    # and a hash of it, which goes in the picture's address so browsers can keep it
+    image = db.deferred(db.Column(db.LargeBinary, nullable=True))
+    image_hash = db.Column(db.String, nullable=True)
     canvas_json = db.Column(db.Text, nullable=False)  # JSON array of widgets
     # 'active' | 'pending' (waiting for its security review: registered, or where it runs
     # was changed) | 'rejected' (its owner can edit it to ask again) | 'requested' (a web
@@ -96,6 +100,10 @@ class Service(db.Model):
     @property
     def display_name(self):
         return self.title or self.name
+
+    @property
+    def image_url(self):
+        return f'/available_services/{self.name}/image?v={self.image_hash}' if self.image_hash else None
 
     @property
     def tags(self):
