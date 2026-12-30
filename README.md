@@ -187,6 +187,8 @@ token is what service nodes receive.
 
 ## Running the tests
 
+Needs Python 3.11 or newer.
+
 ```bash
 cd fabric_service_marketplace
 python3 -m venv venv && source venv/bin/activate
