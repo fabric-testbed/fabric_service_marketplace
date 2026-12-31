@@ -25,20 +25,37 @@ echo "=== FABRIC Service Marketplace — Deploy ($PRETTY_NAME) ==="
 # ── 1. Install system packages ──
 echo "[1/6] Installing system packages..."
 PYTHON=python3
+# The pinned packages (Pillow 13) need Python 3.11+
+py_ok() { "$1" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; }
 if [ "$OS_FAMILY" = debian ]; then
     sudo apt update -qq
     sudo apt install -y -qq python3 python3-pip python3-venv nginx sqlite3 openssl
+    # Ubuntu 22.04's default python3 is 3.10; python3.11 is in "universe"
+    if ! py_ok python3; then
+        sudo apt install -y -qq python3.11 python3.11-venv
+        PYTHON=python3.11
+    fi
 else
     sudo dnf install -y -q python3 nginx sqlite openssl
-    # Flask 3.1 needs Python 3.9+; Rocky 8's default python3 is 3.6
-    if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
+    # Rocky 8's default python3 is 3.6, Rocky 9's is 3.9
+    if ! py_ok python3; then
         sudo dnf install -y -q python3.11
         PYTHON=python3.11
     fi
 fi
+if ! py_ok "$PYTHON"; then
+    echo "Python 3.11 or newer is needed, and $PYTHON is $($PYTHON --version 2>&1)." >&2
+    exit 1
+fi
 
 # ── 2. Create venv and install Python deps ──
 echo "[2/6] Setting up Python virtual environment ($($PYTHON --version))..."
+# A venv made by an older deploy with Python < 3.11 is rebuilt; it only holds
+# installed packages (the database, keys and .env files live outside it)
+if [ -x "$VENV_DIR/bin/python" ] && ! py_ok "$VENV_DIR/bin/python"; then
+    echo "  Existing venv uses $("$VENV_DIR/bin/python" --version 2>&1) — rebuilding it."
+    rm -rf "$VENV_DIR"
+fi
 $PYTHON -m venv "$VENV_DIR"
 "$VENV_DIR/bin/pip" install --quiet -r "$APP_DIR/requirements.txt"
 "$VENV_DIR/bin/pip" install --quiet gunicorn

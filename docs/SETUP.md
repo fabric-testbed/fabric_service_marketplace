@@ -624,7 +624,7 @@ the script handles them:
 | | Ubuntu | Rocky Linux |
 |---|---|---|
 | Packages | `apt install python3 python3-venv nginx sqlite3 openssl` | `dnf install python3 nginx sqlite openssl` |
-| Python | 3.10+ | Rocky 9: 3.9, works. Rocky 8: 3.6 is too old, so `python3.11` is installed and used for the venv |
+| Python | 3.11+ needed. 24.04: default 3.12. 22.04: default 3.10 is too old, so `python3.11` (from `universe`) is installed and used for the venv | default is too old (Rocky 8: 3.6, Rocky 9: 3.9), so `python3.11` is installed and used for the venv |
 | Nginx site config | `/etc/nginx/sites-available/portal`, linked in `sites-enabled/` | `/etc/nginx/conf.d/fabric-portal.conf` |
 | Nginx default site | removed from `sites-enabled/` | `default_server` removed from `/etc/nginx/nginx.conf` (backup kept as `nginx.conf.bak`) |
 | TLS certificate | read from `portal/` | copied to `/etc/nginx/ssl/`, because SELinux stops Nginx reading files under `/home` |
